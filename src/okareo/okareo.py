@@ -19,6 +19,7 @@ from typing import (
 )
 from uuid import UUID
 
+import httpx
 import pydantic
 from pydantic import BaseModel as PydanticBaseModel
 from tqdm import tqdm  # type: ignore
@@ -146,7 +147,7 @@ from okareo_api_client.models.voice_upload_request import VoiceUploadRequest
 from okareo_api_client.models.voice_upload_response import VoiceUploadResponse
 from okareo_api_client.types import UNSET, File, Unset
 
-from .common import BASE_URL, CALIBRATE_TIME_OUT, HTTPX_TIME_OUT
+from .common import BASE_URL, CALIBRATE_TIME_OUT
 from .model_under_test import BaseModel, ModelUnderTest
 
 CHECK_DEPRECATION_WARNING = (
@@ -203,22 +204,37 @@ class Okareo:
         self,
         api_key: str,
         base_path: str = BASE_URL,  # type: ignore
-        timeout: float = HTTPX_TIME_OUT,
+        timeout: Optional[float] = None,
         project: Union[str, UUID, None] = None,
     ):
         """
         Args:
             api_key: Your Okareo API key.
             base_path: Okareo API base URL.
-            timeout: HTTP timeout in seconds.
+            timeout: HTTP timeout in seconds for every request this client makes
+                that does not set its own, including the Project lookup this
+                constructor does. Omit it (None) for no timeout. These calls set
+                their own timeout, which replaces this one: `calibrate_check` (its
+                `timeout` argument, 720 s by default), `download_call_recording`,
+                `download_voice` and `ingest_conversations` (120 s each), and the
+                Run status polls in `wait_for_test_run` (30 s each). Some calls hold
+                their request open while the server works: `run_test`,
+                `run_simulation`, `evaluate`, `re_evaluate`, `generate_scenario_set`,
+                `generate_check`, `generate_driver_prompt` and `create_trace_eval`. A
+                `run_test` can take an hour. A timeout shorter than one of these
+                calls cuts it off, so pass no timeout, or one longer than the longest
+                of them.
             project: The Project this client works in — its **name** or its id.
                 Omit to keep the server's default Project (the pre-Projects
                 behavior). Resolved and validated here, at construction.
         """
         self.api_key = api_key
         self.client = Client(
-            base_url=base_path, raise_on_unexpected_status=True
-        )  # otherwise everything except 201 and 422 is swallowed
+            base_url=base_path,
+            # otherwise everything except 201 and 422 is swallowed
+            raise_on_unexpected_status=True,
+            timeout=httpx.Timeout(timeout) if timeout is not None else None,
+        )
         response = get_all_projects_v0_projects_get.sync(
             client=self.client,
             api_key=self.api_key,
@@ -2613,8 +2629,8 @@ class Okareo:
             inspect_only: Return the arguments for every row and skip execution
                 entirely — no judge calls, no cost.
             timeout: HTTP timeout in seconds. Defaults to `CALIBRATE_TIME_OUT`, which
-                sits just above the server's own wall clock; `Okareo.__init__` does not
-                forward its own timeout to the HTTP client, so this is the only one.
+                sits just above the server's own wall clock. This value replaces the
+                client's timeout for this one request.
 
         Returns:
             The parsed calibration response: the echoed `check_config`, which argument
