@@ -3,8 +3,10 @@ Voice Simulation Tests
 
 Tests for voice simulations via Twilio, covering:
 1. Overall sanity (latency, recordings, transcripts, timing, ordering)
-2. First turn control (driver vs target starts)
+2. First turn control (the target starts)
 3. Concurrent driver messages
+
+Each test deletes the Scenario, Driver, Target and Run it creates through the `created` fixture.
 """
 
 import os
@@ -13,6 +15,7 @@ from uuid import UUID
 
 import pytest
 from okareo_tests.common import random_string
+from okareo_tests.live_artifacts import LiveArtifacts
 from okareo_tests.utils import assert_valid_termination_reason, driver_authored
 
 from okareo import Okareo
@@ -21,6 +24,8 @@ from okareo_api_client.models.find_test_data_point_payload import (
     FindTestDataPointPayload,
 )
 from okareo_api_client.models.scenario_set_create import ScenarioSetCreate
+
+pytestmark = pytest.mark.live
 
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
@@ -85,12 +90,32 @@ def twilio_target() -> TwilioVoiceTarget:
 # ============================================================================
 
 
-def create_scenario(okareo: Okareo, name: str, inputs: List[Dict[str, Any]]) -> Any:
-    """Create a scenario set from input data."""
+def create_scenario(
+    okareo: Okareo,
+    name: str,
+    inputs: List[Dict[str, Any]],
+    created: LiveArtifacts,
+) -> Any:
+    """Create a scenario set from input data, registered for deletion after the test."""
     seed_data = Okareo.seed_data_from_list(
         [{"input": inp, "result": "Expected response."} for inp in inputs]
     )
-    return okareo.create_scenario_set(ScenarioSetCreate(name=name, seed_data=seed_data))
+    scenario = okareo.create_scenario_set(
+        ScenarioSetCreate(name=name, seed_data=seed_data)
+    )
+    created.scenario(scenario)
+    return scenario
+
+
+def register_target_and_driver(
+    okareo: Okareo, target: Target, driver: Driver, created: LiveArtifacts
+) -> None:
+    """Register the simulation's Target and Driver for deletion after the test.
+
+    run_simulation upserts both by name, so it reuses the two registered here.
+    """
+    created.target(okareo.create_or_update_target(target).id)
+    created.driver(okareo.create_or_update_driver(driver).id)
 
 
 def get_datapoints(okareo: Okareo, test_run_id: Union[str, UUID]) -> List[Any]:
@@ -473,7 +498,11 @@ class TestVoiceSanity:
     """Overall sanity test for voice simulations."""
 
     def test_sanity_with_parallel_conversations(
-        self, okareo: Okareo, twilio_target: TwilioVoiceTarget, rnd: str
+        self,
+        okareo: Okareo,
+        twilio_target: TwilioVoiceTarget,
+        rnd: str,
+        created: LiveArtifacts,
     ) -> None:
         """
         Validates:
@@ -499,11 +528,13 @@ class TestVoiceSanity:
             {"name": f"Customer{i}", "topic": "store hours", "voice": "oscar"}
             for i in range(num_parallel)
         ]
-        scenario = create_scenario(okareo, f"Sanity Scenario - {rnd}", inputs)
+        scenario = create_scenario(okareo, f"Sanity Scenario - {rnd}", inputs, created)
+        target = Target(name=f"Twilio Target - {rnd}", target=twilio_target)
+        register_target_and_driver(okareo, target, driver, created)
 
         evaluation = okareo.run_simulation(
             driver=driver,
-            target=Target(name=f"Twilio Target - {rnd}", target=twilio_target),
+            target=target,
             name=f"Sanity Test - {rnd}",
             scenario=scenario,
             max_turns=3,
@@ -516,6 +547,7 @@ class TestVoiceSanity:
                 "total_turn_count",
             ],
         )
+        created.run(evaluation.id)
 
         # Full sanity validation
         validate_test_run_sanity(
@@ -527,61 +559,14 @@ class TestVoiceSanity:
 
 
 class TestVoiceFirstTurn:
-    """Tests for first turn control (driver vs target starts)."""
-
-    @pytest.mark.skip(reason="Skipping tests until test target can be parameterized)")
-    def test_driver_starts_first(
-        self, okareo: Okareo, twilio_target: TwilioVoiceTarget, rnd: str
-    ) -> None:
-        """
-        first_turn="driver": Driver speaks first.
-        Validates:
-        - First message is from "user" with captured greeting and audio
-        - Full sanity checks (timing, content, order, recordings, latency)
-        """
-        driver = Driver(
-            name=f"Driver Starts - {rnd}",
-            temperature=0.5,
-            prompt_template=DRIVER_PROMPT,
-        )
-
-        scenario = create_scenario(
-            okareo,
-            f"Driver Starts Scenario - {rnd}",
-            [{"name": "Sarah", "topic": "return policy", "voice": "oscar"}],
-        )
-
-        evaluation = okareo.run_simulation(
-            driver=driver,
-            target=Target(name=f"Twilio Target - {rnd}", target=twilio_target),
-            name=f"Driver Starts Test - {rnd}",
-            scenario=scenario,
-            max_turns=2,
-            repeats=1,
-            first_turn="driver",
-            calculate_metrics=True,
-            checks=[
-                "time_to_first_audio",
-                "avg_words_per_minute",
-                "total_turn_count",
-            ],
-        )
-
-        # Full sanity validation
-        validate_test_run_sanity(
-            okareo,
-            evaluation,
-            expected_conversations=1,
-            validate_metrics=True,
-        )
-
-        # First turn specific validation
-        messages = get_messages(okareo, evaluation.id)[0]
-        first_msg = messages[0]
-        assert first_msg.get("role") == "user", "First speaker should be driver (user)"
+    """Tests for first turn control (the target starts)."""
 
     def test_target_starts_first(
-        self, okareo: Okareo, twilio_target: TwilioVoiceTarget, rnd: str
+        self,
+        okareo: Okareo,
+        twilio_target: TwilioVoiceTarget,
+        rnd: str,
+        created: LiveArtifacts,
     ) -> None:
         """
         first_turn="target": Target speaks first.
@@ -599,11 +584,14 @@ class TestVoiceFirstTurn:
             okareo,
             f"Target Starts Scenario - {rnd}",
             [{"name": "Mike", "topic": "order status", "voice": "oscar"}],
+            created,
         )
+        target = Target(name=f"Twilio Target - {rnd}", target=twilio_target)
+        register_target_and_driver(okareo, target, driver, created)
 
         evaluation = okareo.run_simulation(
             driver=driver,
-            target=Target(name=f"Twilio Target - {rnd}", target=twilio_target),
+            target=target,
             name=f"Target Starts Test - {rnd}",
             scenario=scenario,
             # 3, not 2: the Driver is told to end the call after one exchange, and
@@ -620,6 +608,7 @@ class TestVoiceFirstTurn:
                 "total_turn_count",
             ],
         )
+        created.run(evaluation.id)
 
         # Full sanity validation
         validate_test_run_sanity(
@@ -657,7 +646,11 @@ class TestVoiceConcurrent:
     """Tests for concurrent driver messages."""
 
     def test_concurrent_driver_messages(
-        self, okareo: Okareo, twilio_target: TwilioVoiceTarget, rnd: str
+        self,
+        okareo: Okareo,
+        twilio_target: TwilioVoiceTarget,
+        rnd: str,
+        created: LiveArtifacts,
     ) -> None:
         """
         concurrent_ask_probability=1.0: Driver sends multiple messages per turn.
@@ -673,11 +666,14 @@ class TestVoiceConcurrent:
             okareo,
             f"Concurrent Scenario - {rnd}",
             [{"name": "Jane", "topic": "shipping options", "voice": "oscar"}],
+            created,
         )
+        target = Target(name=f"Twilio Target - {rnd}", target=twilio_target)
+        register_target_and_driver(okareo, target, driver, created)
 
         evaluation = okareo.run_simulation(
             driver=driver,
-            target=Target(name=f"Twilio Target - {rnd}", target=twilio_target),
+            target=target,
             name=f"Concurrent Driver Test - {rnd}",
             scenario=scenario,
             max_turns=2,
@@ -690,6 +686,7 @@ class TestVoiceConcurrent:
         )
 
         assert evaluation.id is not None, "Evaluation should have an ID"
+        created.run(evaluation.id)
 
         messages_list = get_messages(okareo, evaluation.id)
         assert messages_list, "No message lists returned"

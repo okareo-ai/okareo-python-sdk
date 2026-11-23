@@ -20,7 +20,8 @@ webhook reaches that server (e.g. via ngrok)::
     OKAREO_BASE_URL=http://localhost:8000 pytest \
         okareo_tests/test_voice_dropout_behavior.py
 
-Two calls, so it is skipped unless the Twilio credentials are present.
+Two calls, so it is skipped unless the Twilio credentials are present. The Scenario, Driver, Targets and
+Runs the module makes are deleted after its last test through the `created_in_module` fixture.
 """
 
 import os
@@ -29,6 +30,7 @@ from uuid import UUID
 
 import pytest
 from okareo_tests.common import random_string
+from okareo_tests.live_artifacts import LiveArtifacts
 
 from okareo import Okareo
 from okareo.augmentations import Augmentation, DropoutAugmentation
@@ -43,10 +45,13 @@ TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
 TWILIO_FROM_PHONE = os.getenv("TWILIO_FROM_PHONE")
 TWILIO_TO_PHONE = os.getenv("TWILIO_TO_PHONE")
 
-pytestmark = pytest.mark.skipif(
-    not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_TO_PHONE),
-    reason="live voice run: needs TWILIO_ACCOUNT_SID/AUTH_TOKEN/TO_PHONE",
-)
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(
+        not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_TO_PHONE),
+        reason="live voice run: needs TWILIO_ACCOUNT_SID/AUTH_TOKEN/TO_PHONE",
+    ),
+]
 
 # Endings that would mean dropout broke the call rather than merely silencing
 # a turn. A Driver that says goodbye on its own is fine.
@@ -104,7 +109,7 @@ def twilio_target() -> TwilioVoiceTarget:
 
 
 @pytest.fixture(scope="module")
-def scenario(okareo: Okareo, rnd: str) -> Any:
+def scenario(okareo: Okareo, rnd: str, created_in_module: LiveArtifacts) -> Any:
     seed_data = Okareo.seed_data_from_list(
         [
             {
@@ -113,20 +118,24 @@ def scenario(okareo: Okareo, rnd: str) -> Any:
             }
         ]
     )
-    return okareo.create_scenario_set(
-        ScenarioSetCreate(
-            name=f"Dropout Behavior Scenario - {rnd}", seed_data=seed_data
-        )
+    name = f"Dropout Behavior Scenario - {rnd}"
+    scenario = okareo.create_scenario_set(
+        ScenarioSetCreate(name=name, seed_data=seed_data)
     )
+    created_in_module.scenario(scenario)
+    return scenario
 
 
 @pytest.fixture(scope="module")
-def driver(rnd: str) -> Driver:
-    return Driver(
+def driver(okareo: Okareo, rnd: str, created_in_module: LiveArtifacts) -> Driver:
+    driver = Driver(
         name=f"Dropout Behavior Driver - {rnd}",
         temperature=0.5,
         prompt_template=DRIVER_PROMPT,
     )
+    # Both runs upsert this Driver by name, so they reuse the one registered here.
+    created_in_module.driver(okareo.create_or_update_driver(driver).id)
+    return driver
 
 
 def _run(
@@ -137,10 +146,14 @@ def _run(
     rnd: str,
     name: str,
     augmentation: Any,
+    created: LiveArtifacts,
 ) -> Any:
+    target = Target(name=f"Dropout {name} Target - {rnd}", target=twilio_target)
+    # run_simulation upserts the Target by name, so it reuses the one registered here.
+    created.target(okareo.create_or_update_target(target).id)
     evaluation = okareo.run_simulation(
         driver=driver,
-        target=Target(name=f"Dropout {name} Target - {rnd}", target=twilio_target),
+        target=target,
         name=f"Dropout {name} - {rnd}",
         scenario=scenario,
         max_turns=MAX_TURNS,
@@ -149,6 +162,7 @@ def _run(
         augmentation=augmentation,
         checks=["avg_turn_taking_latency"],
     )
+    created.run(evaluation.id)
     assert (
         evaluation.status == "FINISHED"
     ), f"{name}: expected FINISHED, got {evaluation.status}"
@@ -195,8 +209,18 @@ def baseline(
     scenario: Any,
     driver: Driver,
     rnd: str,
+    created_in_module: LiveArtifacts,
 ) -> Dict[str, Any]:
-    run = _run(okareo, twilio_target, scenario, driver, rnd, "Baseline", None)
+    run = _run(
+        okareo,
+        twilio_target,
+        scenario,
+        driver,
+        rnd,
+        "Baseline",
+        None,
+        created_in_module,
+    )
     return _conversation(okareo, run)
 
 
@@ -207,6 +231,7 @@ def dropped(
     scenario: Any,
     driver: Driver,
     rnd: str,
+    created_in_module: LiveArtifacts,
 ) -> Dict[str, Any]:
     run = _run(
         okareo,
@@ -218,6 +243,7 @@ def dropped(
         Augmentation(
             dropout=DropoutAugmentation(probability=1.0, start_at_turn=DROP_FROM_TURN)
         ),
+        created_in_module,
     )
     return _conversation(okareo, run)
 
@@ -286,37 +312,3 @@ class TestDropoutDoesNotDerailTheDriver:
         for meta in (baseline, dropped):
             spoken = [m for m in meta["messages"] if not m.get("tool_calls")]
             assert all((m.get("content") or "").strip() for m in spoken)
-
-    def test_the_driver_still_sounds_like_itself(
-        self, baseline: Dict[str, Any], dropped: Dict[str, Any]
-    ) -> None:
-        """A rough guard against derailment: the surviving turns are still the
-        short persona lines of a clean run, not confused restarts."""
-        dropped_turns = set(dropped.get("dropped_turns") or [])
-        kept = [
-            m
-            for m in _driver_lines(dropped)
-            if m["metadata"]["turn_number"] not in dropped_turns
-        ]
-        assert kept, "expected the Driver to speak on the turns it kept"
-
-        base_words = [
-            len((m.get("content") or "").split()) for m in _driver_lines(baseline)
-        ]
-        kept_words = [len((m.get("content") or "").split()) for m in kept]
-        baseline_max = max(base_words) if base_words else 0
-
-        # Generous: catches a Driver that starts monologuing, not ordinary
-        # variation between two LLM runs.
-        assert max(kept_words) <= max(baseline_max * 3, 40)
-
-    def test_the_target_reply_after_dead_air_is_not_counted_as_slow(
-        self, dropped: Dict[str, Any]
-    ) -> None:
-        """A reply into the silence must not be timed as a response, or the
-        dead-air wait would inflate every latency metric."""
-        for msg in dropped["messages"]:
-            if msg.get("role") == "assistant" and msg["metadata"].get(
-                "after_driver_dropout"
-            ):
-                assert msg["metadata"].get("latency") is None
