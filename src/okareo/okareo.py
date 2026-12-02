@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import warnings
+from http import HTTPStatus
 from typing import (
     Any,
     Callable,
@@ -46,6 +47,7 @@ from okareo_api_client.api.default import (
     create_project_v0_projects_post,
     create_scenario_set_v0_scenario_sets_post,
     create_trace_eval_v0_groups_group_id_trace_eval_post,
+    delete_datapoint_v0_datapoints_datapoint_id_delete,
     find_test_data_points_v0_find_test_data_points_post,
     generate_driver_prompt_v0_generate_driver_prompt_post,
     generate_scenario_set_v0_scenario_sets_generate_post,
@@ -1112,6 +1114,40 @@ class Okareo:
         self.validate_response(data)
         assert isinstance(data, list)
         return data
+
+    def delete_datapoint(self, datapoint_id: Union[str, UUID]) -> None:
+        """
+        Delete one datapoint and what is stored with it: its check results,
+        metadata, trace, notes and any recorded voice audio.
+
+        A datapoint that belongs to a test run is refused; those are removed by
+        deleting the test run.
+
+        Args:
+            datapoint_id (Union[str, UUID]): The id of the datapoint to delete.
+
+        Raises:
+            ValueError: Okareo refused the delete, with its reason: the datapoint
+                belongs to a test run (409) or does not exist (404).
+
+        Example:
+        ```python
+        okareo_client.delete_datapoint("your_datapoint_id")
+        ```
+        """
+        response = self._call_raising_refusals(
+            "delete_datapoint",
+            lambda: delete_datapoint_v0_datapoints_datapoint_id_delete.sync_detailed(
+                client=self.client,
+                api_key=self.api_key,
+                datapoint_id=UUID(str(datapoint_id)),
+            ),
+        )
+        if response.status_code != HTTPStatus.NO_CONTENT:
+            error = cast(ErrorResponse, response.parsed)
+            raise ValueError(
+                f"delete_datapoint failed: {int(response.status_code)} {error.detail}"
+            )
 
     def generate_evaluator(
         self, create_evaluator: EvaluatorSpecRequest
@@ -2279,7 +2315,7 @@ class Okareo:
         that have been turned off are not listed; find those with
         ``find_test_runs``.
         """
-        result = self._outbound_call(
+        result = self._call_raising_refusals(
             "find_outbound_simulations",
             lambda: list_lines_v0_outbound_lines_get.sync(
                 client=self.client, api_key=self.api_key
@@ -2336,15 +2372,15 @@ class Okareo:
         return body
 
     def _outbound_item(self, method: str, call: Callable[[], Any]) -> OutboundLineItem:
-        result = self._outbound_call(method, call)
+        result = self._call_raising_refusals(method, call)
         if result is None:
             raise ValueError(f"{method} failed: no result was returned.")
         return cast(OutboundLineItem, result)
 
     @staticmethod
-    def _outbound_call(method: str, call: Callable[[], Any]) -> Any:
-        """Run one outbound request and turn a refusal into a ValueError that
-        carries Okareo's reason for it."""
+    def _call_raising_refusals(method: str, call: Callable[[], Any]) -> Any:
+        """Run one request and turn a refusal into a ValueError that carries
+        Okareo's reason for it."""
         try:
             result = call()
         except UnexpectedStatus as e:

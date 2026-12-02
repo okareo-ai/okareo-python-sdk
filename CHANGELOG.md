@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `delete_datapoint(datapoint_id)` on `Okareo`: deletes one datapoint and what is stored with it
+  (its check results, metadata, trace, notes and any recorded voice audio). A datapoint that
+  belongs to a test run is refused; those are removed by deleting the test run. A refusal (in a
+  test run, or no such datapoint) raises `ValueError` with Okareo's reason.
 - A Driver's `steps` can end with a Prompt step, `{"prompt": True}`, in place of `end_conversation`:
   the steps before it play word for word, then the Driver's `prompt_template` runs the rest of the
   conversation. Needs a server that accepts the Prompt step; older servers answer 422.
