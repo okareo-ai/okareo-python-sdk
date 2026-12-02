@@ -49,6 +49,9 @@ jobs:
       - run: poetry run pytest -n auto
         env:
           OKAREO_API_KEY: ${{ secrets.API_KEY }}
+          # Test traffic uses its own hostname for the Okareo API.
+          OKAREO_BASE_URL: https://api-ci.okareo.com
+          BASE_URL: https://api-ci.okareo.com # read directly by some tests
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
