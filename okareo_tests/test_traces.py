@@ -1,3 +1,13 @@
+"""Live tests of the simulation_trace_consistency Check: a Simulation, two traces posted under its context token
+(one matching the conversation, one with the caller's lines cut short), and an evaluation that must pass the first
+and fail the second.
+
+The server suite covers the linkage and the evaluation (``traces/test_simulation_trace_consistency.py``) but not
+the judge's verdicts, which are a model's; these tests keep them. Everything they create is deleted afterwards
+through the `created` fixture: the trace datapoints go with the Runs that hold them. Marked `live`: they call a
+real Okareo backend and skip when OKAREO_API_KEY is unset.
+"""
+
 import base64
 import json
 import logging
@@ -12,6 +22,7 @@ import pytest
 import requests  # type: ignore
 from google.protobuf.json_format import ParseDict  # type: ignore
 from okareo_tests.common import API_KEY, OPENAI_MODEL, random_string
+from okareo_tests.live_artifacts import LiveArtifacts
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,  # type: ignore
 )
@@ -29,6 +40,8 @@ from okareo_api_client.models.find_test_data_point_payload import (
     FindTestDataPointPayload,
 )
 from okareo_api_client.models.test_run_type import TestRunType
+
+pytestmark = pytest.mark.live
 
 logger = logging.getLogger(__name__)
 
@@ -250,56 +263,6 @@ def send_otel_trace(
 # ============================================================================
 
 
-def test_traces_endpoint_with_verification(api_key: Any, base_url: Any) -> Any:
-    """Test sending trace data to the /traces endpoint with verification."""
-    reset_timing()  # Reset timing for this test
-
-    # Generate identifiers for this test
-    test_id = generate_random_string()
-    session_id = str(uuid.uuid4())
-    logger.debug(f"Using test_id: {test_id}, session_id: {session_id}")
-
-    # Build and send trace using shared utilities
-    messages = [{"role": "user", "content": f"Test message with {test_id}"}]
-    completion = f"Response to {test_id}"
-
-    payload = build_otel_trace_payload(
-        session_id=session_id,
-        messages=messages,
-        completion=completion,
-        test_identifier=test_id,
-        service_name="litellm",
-        model_name="gemini-2.5-pro-exp-03-25",
-        system_name="vertex_ai",
-    )
-
-    response = send_otel_trace(payload, api_key, base_url)
-
-    # Assert response
-    assert (
-        response.status_code == 201
-    ), f"Expected status code 201, got {response.status_code}: {response.text}"
-
-    # Verify the response data
-    try:
-        response_data = response.json()
-        assert response_data.get("status") == "success"
-        assert "message" in response_data
-        logger.debug(f"Response: {response_data}")
-    except ValueError:
-        # If response is not JSON, just check status code
-        pass
-
-    # Verify the span was recorded in Okareo
-    filters = [{"field": "context_token", "operator": "equal", "value": session_id}]
-    datapoints = find_datapoints(api_key, base_url, filters)
-    assert (
-        len(datapoints) > 0
-    ), f"Span with session_id '{session_id}' was not found in Okareo"
-    logger.info(f"Found {len(datapoints)} datapoint(s) with session_id: {session_id}")
-    print_timing_summary()
-
-
 # ============================================================================
 # Simulation-Trace Consistency Tests
 # ============================================================================
@@ -375,6 +338,7 @@ def run_trace_consistency_test(
     simulation_eval: Any,
     simulation_session_id: str,
     test_id: str,
+    created: LiveArtifacts,
 ) -> None:
     # Get the simulation datapoints to see the actual conversation
     with timed("find_test_data_points (simulation)"):
@@ -503,6 +467,7 @@ def run_trace_consistency_test(
             datapoint_ids=datapoint_ids,
             checks=["simulation_trace_consistency"],
         )
+    created.run(check_eval.id)
 
     assert (
         check_eval.status == "FINISHED"
@@ -544,7 +509,11 @@ def run_trace_consistency_test(
 
 
 def test_simulation_trace_consistency_matching_and_mismatching(
-    api_key: str, base_url: str, okareo_client: Okareo, rnd: str
+    api_key: str,
+    base_url: str,
+    okareo_client: Okareo,
+    rnd: str,
+    created: LiveArtifacts,
 ) -> None:
     """Test simulation_trace_consistency check with both MATCHING and MISMATCHING traces.
 
@@ -594,6 +563,10 @@ def test_simulation_trace_consistency_matching_and_mismatching(
                 seed_data=seeds,
             )
         )
+    created.scenario(scenario)
+    # run_simulation upserts both by name, so it reuses the two registered here.
+    created.target(okareo_client.create_or_update_target(target).id)
+    created.driver(okareo_client.create_or_update_driver(driver).id)
 
     # Run simulation - this creates datapoints with context_token = simulation_session_id
     with timed("run_simulation"):
@@ -607,6 +580,7 @@ def test_simulation_trace_consistency_matching_and_mismatching(
             first_turn="driver",
             checks=["behavior_adherence"],
         )
+    created.run(simulation_eval.id)
 
     assert (
         simulation_eval.status == "FINISHED"
@@ -620,6 +594,7 @@ def test_simulation_trace_consistency_matching_and_mismatching(
         simulation_eval,
         simulation_session_id,
         test_id,
+        created,
     )
     print_timing_summary()
 
@@ -630,6 +605,7 @@ def test_voice_simulation_trace_consistency_matching_and_mismatching(
     okareo_client: Okareo,
     twilio_target: TwilioVoiceTarget,
     rnd: str,
+    created: LiveArtifacts,
 ) -> None:
     """Test simulation_trace_consistency check with a voice simulation."""
     reset_timing()
@@ -652,11 +628,16 @@ def test_voice_simulation_trace_consistency_matching_and_mismatching(
                 seed_data=seed_data,
             )
         )
+    created.scenario(scenario)
+    target = Target(name=f"Voice Trace Target - {rnd}", target=twilio_target)
+    # run_simulation upserts both by name, so it reuses the two registered here.
+    created.target(okareo_client.create_or_update_target(target).id)
+    created.driver(okareo_client.create_or_update_driver(driver).id)
 
     with timed("run_voice_simulation"):
         simulation_eval = okareo_client.run_simulation(
             driver=driver,
-            target=Target(name=f"Voice Trace Target - {rnd}", target=twilio_target),
+            target=target,
             name=f"Voice Trace Sim - {test_id}",
             scenario=scenario,
             max_turns=1,
@@ -664,6 +645,7 @@ def test_voice_simulation_trace_consistency_matching_and_mismatching(
             first_turn="target",
             checks=["behavior_adherence"],
         )
+    created.run(simulation_eval.id)
 
     assert (
         simulation_eval.status == "FINISHED"
@@ -686,5 +668,6 @@ def test_voice_simulation_trace_consistency_matching_and_mismatching(
         simulation_eval,
         simulation_session_id,
         test_id,
+        created,
     )
     print_timing_summary()

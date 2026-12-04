@@ -1,13 +1,16 @@
 """
-Voice Augmentation Parameter Tests
+Voice Augmentation Parameter and Behavior Tests
 
-End-to-end tests that run one simulation per augmentation type with
-explicitly non-default parameters, verify that simulation_params
-roundtrips correctly on the completed test run, and confirm the
-simulation finishes without error.
+End-to-end tests that run one phone simulation per augmentation type with
+explicitly non-default parameters, verify that simulation_params roundtrips
+correctly on the completed test run, and confirm the simulation finishes
+without error; then one with dropout that confirms the dropped turns took
+effect: the Driver is silent on them, the call still ends normally, and no
+empty row is left behind.
 
-Each test uses max_turns=1, repeats=1, and a single-datapoint scenario
-to minimize per-sim runtime.
+Each roundtrip test uses max_turns=1, repeats=1, and a single-datapoint
+scenario to minimize per-sim runtime. Everything a test creates is deleted
+afterwards through the `created` fixtures.
 """
 
 import os
@@ -16,6 +19,7 @@ from uuid import UUID
 
 import pytest
 from okareo_tests.common import random_string
+from okareo_tests.live_artifacts import LiveArtifacts
 
 from okareo import Okareo
 from okareo.augmentations import (
@@ -35,6 +39,8 @@ from okareo_api_client.models.find_test_data_point_payload import (
 from okareo_api_client.models.scenario_set_create import ScenarioSetCreate
 from okareo_api_client.models.test_run_item import TestRunItem
 from okareo_api_client.types import Unset
+
+pytestmark = pytest.mark.live
 
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
@@ -133,7 +139,7 @@ def twilio_target() -> TwilioVoiceTarget:
 
 
 @pytest.fixture(scope="module")
-def scenario(okareo: Okareo, rnd: str) -> Any:
+def scenario(okareo: Okareo, rnd: str, created_in_module: LiveArtifacts) -> Any:
     seed_data = Okareo.seed_data_from_list(
         [
             {
@@ -142,9 +148,12 @@ def scenario(okareo: Okareo, rnd: str) -> Any:
             }
         ]
     )
-    return okareo.create_scenario_set(
-        ScenarioSetCreate(name=f"Aug Params Scenario - {rnd}", seed_data=seed_data)
+    name = f"Aug Params Scenario - {rnd}"
+    scenario = okareo.create_scenario_set(
+        ScenarioSetCreate(name=name, seed_data=seed_data)
     )
+    created_in_module.scenario(scenario)
+    return scenario
 
 
 @pytest.fixture(scope="module")
@@ -177,14 +186,16 @@ def run_and_verify_augmentation(
     rnd: str,
     aug_name: str,
     aug_config: Augmentation,
+    created: LiveArtifacts,
 ) -> None:
     """Run a simulation with the given augmentation and verify roundtrip."""
+    target = Target(name=f"Aug Target {aug_name} - {rnd}", target=twilio_target)
+    # run_simulation upserts both by name, so it reuses the two registered here.
+    created.target(okareo.create_or_update_target(target).id)
+    created.driver(okareo.create_or_update_driver(driver).id)
     evaluation = okareo.run_simulation(
         driver=driver,
-        target=Target(
-            name=f"Aug Target {aug_name} - {rnd}",
-            target=twilio_target,
-        ),
+        target=target,
         name=f"Aug Test {aug_name} - {rnd}",
         scenario=scenario,
         max_turns=1,
@@ -194,6 +205,7 @@ def run_and_verify_augmentation(
         augmentation=aug_config,
         checks=["time_to_first_audio"],
     )
+    created.run(evaluation.id)
 
     assert isinstance(
         evaluation, TestRunItem
@@ -242,6 +254,7 @@ class TestAugmentationParams:
         driver: Driver,
         rnd: str,
         aug_name: str,
+        created: LiveArtifacts,
     ) -> None:
         run_and_verify_augmentation(
             okareo,
@@ -251,6 +264,7 @@ class TestAugmentationParams:
             rnd,
             aug_name,
             AUGMENTATION_CONFIGS[aug_name],
+            created,
         )
 
 
@@ -294,13 +308,16 @@ class TestDropoutBehavior:
         scenario: Any,
         driver: Driver,
         rnd: str,
+        created: LiveArtifacts,
     ) -> None:
         start_at_turn = 2
+        target = Target(name=f"Dropout Behavior Target - {rnd}", target=twilio_target)
+        # run_simulation upserts both by name, so it reuses the two registered here.
+        created.target(okareo.create_or_update_target(target).id)
+        created.driver(okareo.create_or_update_driver(driver).id)
         evaluation = okareo.run_simulation(
             driver=driver,
-            target=Target(
-                name=f"Dropout Behavior Target - {rnd}", target=twilio_target
-            ),
+            target=target,
             name=f"Dropout Behavior - {rnd}",
             scenario=scenario,
             max_turns=3,
@@ -313,6 +330,7 @@ class TestDropoutBehavior:
             ),
             checks=["avg_turn_taking_latency"],
         )
+        created.run(evaluation.id)
         assert (
             evaluation.status == "FINISHED"
         ), f"expected FINISHED, got {evaluation.status}"
