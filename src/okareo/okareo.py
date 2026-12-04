@@ -1426,10 +1426,15 @@ class Okareo:
 
         A model-based check's `prompt_template` may only use the current template
         variables (see `ModelBasedCheck`). Okareo rejects any other placeholder on save,
-        including the legacy aliases: replace `{generation}` with `{model_output}`,
+        including the legacy aliases: replace `{generation}` with `{message_history}`,
         `{input}` with `{scenario_input}`, and `{result}` with `{scenario_result}`.
+        To judge a conversation, use `{message_history}`.
         `{audio_messages}` and `{audio_output}` have no replacement — remove them, since
         audio is injected as multimodal content rather than through a placeholder.
+
+        A saved check may come back with a `warning`: advice about a known problem in
+        its prompt. It is printed, and it is on the returned response. It does not mean
+        the save failed.
 
         Returns:
             EvaluatorDetailedResponse: The detailed response from the evaluator after creating or updating the check.
@@ -1475,6 +1480,8 @@ class Okareo:
         )
         self.validate_response(response)
         assert isinstance(response, EvaluatorDetailedResponse)
+        if response.warning:
+            print(response.warning)
 
         return response
 

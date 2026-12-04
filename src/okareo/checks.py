@@ -62,28 +62,31 @@ class ModelBasedCheck(BaseCheck):
 
     The prompt template should be a string that includes at least one of
     the following placeholders, which will be replaced with the actual values:
-    - `{model_input}` -> what was sent to the model (prompt or messages)
-    - `{model_output}` -> the raw model output
-    - `{scenario_input}` -> the input from your Scenario
-    - `{scenario_result}` -> the expected result from your Scenario
-    - `{message_history}` -> the row's full conversation, ending with the model's response
-    - `{tool_calls}` -> the model's tool/function calls
-    - `{tools}` -> the tool/function definitions available to the model
-    - `{model_output_metadata}` -> extra output metadata (latency, tokens, cost, etc.)
-    - `{simulation_message_history}` -> the dialog from the linked Okareo Simulation
-    - `{user_only_audio}` -> user-only audio payload for speaker-scoped checks
+    - `{message_history}` -> the whole conversation, ending with the agent's last response
+    - `{scenario_input}` -> the input from your Scenario row
+    - `{scenario_result}` -> the expected result from your Scenario row
+    - `{model_output_metadata}` -> a simulation's per-turn execution record, keyed by turn index
+    - `{user_metadata}` -> the datapoint's metadata; name one key with `{user_metadata.KEY}`
+    - `{linked_simulation.message_history}` -> for a check that runs on a trace, the conversation
+      of the Okareo Simulation the trace is linked to
 
-    Okareo rejects any placeholder not in the list above, including the legacy aliases.
-    Replace `{generation}` with `{model_output}`, `{input}` with `{scenario_input}`, and
+    To judge a conversation, use `{message_history}`. Okareo also accepts `{tool_calls}` and
+    `{tools}` (the agent's tool calls and tool definitions), `{model_output}` (the agent's last
+    message only), `{model_input}` and `{simulation_message_history}` (the same value as
+    `{linked_simulation.message_history}`).
+
+    Okareo rejects any other placeholder, including the legacy aliases.
+    Replace `{generation}` with `{message_history}`, `{input}` with `{scenario_input}`, and
     `{result}` with `{scenario_result}`. `{audio_messages}` and `{audio_output}` have no
     replacement — remove them: audio is injected as multimodal content, not through a
     placeholder. A rejected prompt fails on save; it is not accepted and quietly ignored.
 
-    Example of how a template could be used: "Count the words in the following: `{model_output}`"
+    Example of how a template could be used: "Did the agent answer the question? `{message_history}`
+    Return true if it did and false if it did not."
 
     The check output type should be one of the following:
     - CheckOutputType.SCORE -> this template should ask prompt the model a score (single number)
-    - CheckOutputType.PASS_FAIL -> this template should prompt the model for a boolean value (True/False)
+    - CheckOutputType.PASS_FAIL -> this template should say which outcome returns true and which returns false
     - CheckOutputType.ANALYSIS -> this template should prompt the model for free-form text rather than a score
 
     The 'is_audio' flag indicates whether the check is meant to evaluate audio data. If True, the system will handle
