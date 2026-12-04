@@ -16,6 +16,7 @@ __all__ = [
 ]
 
 API_KEY = os.environ.get("OKAREO_API_KEY", "no-api-key")
+PROXY_URL = os.environ.get("PROXY_URL", "http://host.docker.internal:4000")
 
 
 def random_string(length: int) -> str:
