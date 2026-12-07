@@ -3,14 +3,12 @@ Voice Simulation Tests
 
 Tests for voice simulations via Twilio, covering:
 1. Overall sanity (latency, recordings, transcripts, timing, ordering)
-2. First turn control (the target starts)
+2. First turn control (driver vs target starts)
 3. Concurrent driver messages
-
-Each test deletes the Scenario, Driver, Target and Run it creates through the `created` fixture.
 """
 
 import os
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional, Union
 from uuid import UUID
 
 import pytest
@@ -94,16 +92,17 @@ def create_scenario(
     okareo: Okareo,
     name: str,
     inputs: List[Dict[str, Any]],
-    created: LiveArtifacts,
+    created: Optional[LiveArtifacts] = None,
 ) -> Any:
-    """Create a scenario set from input data, registered for deletion after the test."""
+    """Create a scenario set from input data; with `created`, registered for deletion after the test."""
     seed_data = Okareo.seed_data_from_list(
         [{"input": inp, "result": "Expected response."} for inp in inputs]
     )
     scenario = okareo.create_scenario_set(
         ScenarioSetCreate(name=name, seed_data=seed_data)
     )
-    created.scenario(scenario)
+    if created is not None:
+        created.scenario(scenario)
     return scenario
 
 
@@ -558,7 +557,57 @@ class TestVoiceSanity:
 
 
 class TestVoiceFirstTurn:
-    """Tests for first turn control (the target starts)."""
+    """Tests for first turn control (driver vs target starts)."""
+
+    @pytest.mark.skip(reason="Skipping tests until test target can be parameterized)")
+    def test_driver_starts_first(
+        self, okareo: Okareo, twilio_target: TwilioVoiceTarget, rnd: str
+    ) -> None:
+        """
+        first_turn="driver": Driver speaks first.
+        Validates:
+        - First message is from "user" with captured greeting and audio
+        - Full sanity checks (timing, content, order, recordings, latency)
+        """
+        driver = Driver(
+            name=f"Driver Starts - {rnd}",
+            prompt_template=DRIVER_PROMPT,
+        )
+
+        scenario = create_scenario(
+            okareo,
+            f"Driver Starts Scenario - {rnd}",
+            [{"name": "Sarah", "topic": "return policy", "voice": "oscar"}],
+        )
+
+        evaluation = okareo.run_simulation(
+            driver=driver,
+            target=Target(name=f"Twilio Target - {rnd}", target=twilio_target),
+            name=f"Driver Starts Test - {rnd}",
+            scenario=scenario,
+            max_turns=2,
+            repeats=1,
+            first_turn="driver",
+            calculate_metrics=True,
+            checks=[
+                "time_to_first_audio",
+                "avg_words_per_minute",
+                "total_turn_count",
+            ],
+        )
+
+        # Full sanity validation
+        validate_test_run_sanity(
+            okareo,
+            evaluation,
+            expected_conversations=1,
+            validate_metrics=True,
+        )
+
+        # First turn specific validation
+        messages = get_messages(okareo, evaluation.id)[0]
+        first_msg = messages[0]
+        assert first_msg.get("role") == "user", "First speaker should be driver (user)"
 
     def test_target_starts_first(
         self,

@@ -1,7 +1,4 @@
-"""Live tests of the SDK's audio helpers: uploading a local file, and seeding a Scenario from audio files.
-
-Marked `live`: they call a real Okareo backend and skip when OKAREO_API_KEY is unset.
-"""
+"""Integration tests for audio file upload, download, and scenario creation."""
 
 import io
 import os
@@ -41,6 +38,13 @@ def wav_bytes() -> bytes:
 
 
 class TestUploadVoice:
+    def test_upload_wav_bytes(self, okareo_client: Okareo, wav_bytes: bytes) -> None:
+        resp = okareo_client.upload_voice(file_bytes=wav_bytes)
+        assert resp.file_id is not None
+        assert resp.file_url is not None
+        assert "/v0/voice/file/" in resp.file_url
+        assert resp.file_duration > 0
+
     def test_upload_wav_file(self, okareo_client: Okareo, wav_bytes: bytes) -> None:
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             f.write(wav_bytes)
@@ -51,6 +55,21 @@ class TestUploadVoice:
             assert resp.file_url is not None
         finally:
             os.unlink(tmp_path)
+
+
+class TestDownloadVoice:
+    def test_roundtrip(self, okareo_client: Okareo, wav_bytes: bytes) -> None:
+        """Upload WAV, download, verify valid WAV or MP3 magic bytes."""
+        upload_resp = okareo_client.upload_voice(file_bytes=wav_bytes)
+        audio_bytes = okareo_client.download_voice(upload_resp.file_url)
+        assert len(audio_bytes) > 0
+        # Accept WAV (RIFF) or MP3 (frame-sync or ID3 tag)
+        is_wav = audio_bytes[:4] == b"RIFF"
+        is_mp3 = (
+            audio_bytes[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")
+            or audio_bytes[:3] == b"ID3"
+        )
+        assert is_wav or is_mp3, f"Unexpected audio header: {audio_bytes[:4]!r}"
 
 
 class TestCreateScenarioSetWithAudioFiles:
