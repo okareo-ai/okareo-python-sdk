@@ -16,7 +16,6 @@ from okareo.model_under_test import (
     EndSessionConfig,
     OpenAIModel,
     OpenAIVoiceTarget,
-    PineconeDb,
     SessionConfig,
     SipTarget,
     Target,
@@ -29,6 +28,9 @@ from okareo_api_client.models.test_run_type import TestRunType
 
 MOCK_UUID = "0156f5d7-4ac4-4568-9d44-24750aa08d1a"
 MOCK_UUID_2 = "1256f5d7-4ac4-4568-9d44-24750aa08d1a"
+VECTOR_DB_NEEDS_CUSTOM_MODEL = (
+    "A retrieval run needs a CustomModel for the vector database"
+)
 
 GLOBAL_PROJECT_RESPONSE = [
     {
@@ -269,17 +271,18 @@ def test_missing_api_key_test_run_modelv2(httpx_mock: HTTPXMock) -> None:
     mut = okareo.register_model(
         name="complex model test",
         model=[
-            CohereModel(model_id="foo", model_type="embed"),
-            PineconeDb(index_name="bar", region="baz", project_id="fooz"),
+            CohereModel(model_id="foo", model_type="classify"),
+            OpenAIModel(),
         ],
     )
 
-    with pytest.raises(TestRunError):
+    with pytest.raises(
+        TestRunError, match="Number of models and API keys does not match"
+    ):
         mut.run_test(
             name="quick test",
             scenario=Mock(),
             calculate_metrics=True,
-            test_run_type=TestRunType.INFORMATION_RETRIEVAL,
             api_keys={"cohere": "foo"},
         )
 
@@ -298,7 +301,7 @@ def test_missing_vector_db_key_test_run_modelv2(httpx_mock: HTTPXMock) -> None:
         ],
     )
 
-    with pytest.raises(TestRunError):
+    with pytest.raises(TestRunError, match=VECTOR_DB_NEEDS_CUSTOM_MODEL):
         mut.run_test(
             name="quick test",
             scenario=Mock(),
@@ -306,6 +309,30 @@ def test_missing_vector_db_key_test_run_modelv2(httpx_mock: HTTPXMock) -> None:
             test_run_type=TestRunType.INFORMATION_RETRIEVAL,
             api_keys={"cohere": "foo"},
         )
+
+
+def test_retrieval_run_refuses_a_pinecone_target(httpx_mock: HTTPXMock) -> None:
+    """The server reads back a Cohere+Pinecone Target as Cohere only; a run with both keys stops before any request."""
+    httpx_mock.add_response(json=GLOBAL_PROJECT_RESPONSE, status_code=201)
+    httpx_mock.add_response(
+        status_code=201,
+        json={
+            **get_mut_fixture("pinecone retrieval"),
+            "models": {"cohere": {"model_id": "foo", "model_type": "embed"}},
+        },
+    )
+    okareo = Okareo("api-key", "http://mocked.com")
+    mut = okareo.get_model("pinecone retrieval")
+
+    with pytest.raises(TestRunError, match=VECTOR_DB_NEEDS_CUSTOM_MODEL):
+        mut.run_test(
+            name="quick test",
+            scenario=Mock(),
+            calculate_metrics=True,
+            test_run_type=TestRunType.INFORMATION_RETRIEVAL,
+            api_keys={"cohere": "foo", "pinecone": "bar"},
+        )
+    assert len(httpx_mock.get_requests()) == 2  # the projects and the Target only
 
 
 def test_target_to_dict_twilio_marks_auth_token_sensitive() -> None:
