@@ -493,16 +493,20 @@ class ModelUnderTest(AsyncProcessorMixin):
         run_api_keys = api_keys if api_keys else {model_names[0]: api_key}
 
         if (
+            test_run_type == TestRunType.INFORMATION_RETRIEVAL
+            and "custom" not in model_names
+        ):
+            raise MissingVectorDbError(
+                "A retrieval run needs a CustomModel for the vector database."
+            )
+
+        if (
             "custom" not in model_names  # custom is a model without a key
             and test_run_type
             != TestRunType.MULTI_TURN  # driver can have 2 keys for driver and target
             and len(model_names) != len(run_api_keys)
         ):
             raise MissingApiKeyError("Number of models and API keys does not match")
-
-        if test_run_type == TestRunType.INFORMATION_RETRIEVAL:
-            if {"pinecone", "qdrant", "custom"}.isdisjoint(model_names):
-                raise MissingVectorDbError("No vector database specified")
 
         return run_api_keys
 
@@ -1972,60 +1976,6 @@ class CohereModel(BaseModel):
             "model_id": self.model_id,
             "model_type": self.model_type,
             "input_type": self.input_type,
-        }
-
-
-@_attrs_define
-class PineconeDb(BaseModel):
-    """
-    A Pinecone vector database configuration for use in an Okareo retrieval evaluation.
-
-    Arguments:
-        index_name: The name of the Pinecone index to connect to.
-        region: The region where the Pinecone index is hosted.
-        project_id: The project identifier associated with the Pinecone index.
-        top_k: The number of top results to retrieve for queries. Defaults to 5.
-    """
-
-    type = "pinecone"
-    index_name: str
-    region: str
-    project_id: str
-    top_k: int = 5
-
-    def params(self) -> dict:
-        return {
-            "index_name": self.index_name,
-            "region": self.region,
-            "project_id": self.project_id,
-            "top_k": self.top_k,
-        }
-
-
-@_attrs_define
-class QdrantDB(BaseModel):
-    """
-    A Qdrant vector database configuration for use in an Okareo retrieval evaluation.
-
-    Arguments:
-        collection_name: The name of the Qdrant collection to connect to.
-        url: The URL of the Qdrant instance.
-        top_k: The number of top results to retrieve for queries. Defaults to 5.
-        sparse: Whether to use sparse vectors for the Qdrant collection. Defaults to False.
-    """
-
-    type = "qdrant"
-    collection_name: str
-    url: str
-    top_k: int = 5
-    sparse: bool = False
-
-    def params(self) -> dict:
-        return {
-            "collection_name": self.collection_name,
-            "url": self.url,
-            "top_k": self.top_k,
-            "sparse": self.sparse,
         }
 
 

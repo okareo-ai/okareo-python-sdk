@@ -125,6 +125,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Removed
 
+- `QdrantDB`: Okareo no longer supports Qdrant retrieval Targets. The server refuses a Target
+  or a run that names Qdrant with "Qdrant retrieval Targets are no longer supported." Use
+  a `CustomModel` for the vector database.
+- `PineconeDb`: Okareo no longer supports Pinecone retrieval Targets. A request that names
+  Pinecone gets a 422 from the server: "Pinecone retrieval Targets are no longer supported."
+  A retrieval run on a Target without a `CustomModel` raises an error in the SDK before it
+  sends the run: "A retrieval run needs a CustomModel for the vector database." This
+  includes a Target registered with `PineconeDb` before this release. Use a `CustomModel`
+  for the vector database.
 - `OpenAIAssistantModel` and the `openai_assistant` Target type. OpenAI shut down the
   Assistants API on 2026-08-26 — `/v1/assistants`, `/v1/threads`, and `/v1/threads/runs`
   now return errors, with no grace period — so this Target type can no longer run.
