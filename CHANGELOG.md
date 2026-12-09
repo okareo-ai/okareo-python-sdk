@@ -165,6 +165,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   output-type requirement for code-based checks (a check returning `CheckResponse`
   otherwise fails output-type inference).
 
+### Security
+
+- A custom multiturn Target's listener reads replies to its NATS requests only on its own run's
+  inbox, when the run's credentials allow it. Nothing changes in how a Target is written.
+
 ## [0.0.133] - 2026-06-09
 
 ### Added

@@ -8,7 +8,7 @@ import threading
 import time
 import urllib
 from abc import abstractmethod
-from base64 import b64encode
+from base64 import b64encode, urlsafe_b64decode
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 from uuid import UUID, uuid4
@@ -120,6 +120,24 @@ LISTENER_STATUS_POLL_SECONDS = 30.0
 # (see okareo.listener_binding), which runs before the close. A plain-function
 # release is not cut off, so it can outlast this; a wait that gives up says so.
 LISTENER_STOP_JOIN_SECONDS = 5.0
+
+
+def _run_inbox(user_jwt: str, invoke_id: Optional[str]) -> dict:
+    """nats.connect's ``inbox_prefix`` for this run: the run's own reply inbox
+    when its credentials allow it, otherwise NATS's default."""
+    if not invoke_id:
+        return {}
+    prefix = f"_INBOX_{invoke_id}"
+    try:
+        payload = user_jwt.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(urlsafe_b64decode(payload))
+        allowed = claims.get("nats", {}).get("sub", {}).get("allow") or []
+    except Exception:
+        allowed = []
+    if f"{prefix}.>" in allowed:
+        return {"inbox_prefix": prefix}
+    return {}
 
 
 @define
@@ -681,7 +699,13 @@ class ModelUnderTest(AsyncProcessorMixin):
             tags=tags if tags else UNSET,
         )
 
-    async def connect_nats(self, user_jwt: str, seed: str, local_nats: str) -> Any:
+    async def connect_nats(
+        self,
+        user_jwt: str,
+        seed: str,
+        local_nats: str,
+        invoke_id: Optional[str] = None,
+    ) -> Any:
         nc = None
         if local_nats != "":
             nc = await nats.connect(
@@ -716,6 +740,7 @@ class ModelUnderTest(AsyncProcessorMixin):
                 allow_reconnect=True,
                 max_reconnect_attempts=5,
                 reconnect_time_wait=1,
+                **_run_inbox(user_jwt, invoke_id),
                 **self._nats_connection_callbacks(),
             )
         return nc
@@ -1000,7 +1025,9 @@ class ModelUnderTest(AsyncProcessorMixin):
             # (which has no except), died silently on threading.excepthook, and the
             # main thread blocked until a server-side timeout. Capturing it here
             # lets the run fail with a clear, attributable error instead.
-            nats_connection = await self.connect_nats(nats_jwt, seed, local_nats)
+            nats_connection = await self.connect_nats(
+                nats_jwt, seed, local_nats, invoke_id
+            )
             stats["connected_at"] = time.monotonic()
             _log(
                 f"{_listener_label(stats)}: connected to NATS "
