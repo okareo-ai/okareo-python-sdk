@@ -166,18 +166,3 @@ class TestMultiturnErrors:
             expected_error="got an unexpected keyword argument 'invalid_field'",
             run_test=True,
         )
-
-    def test_invalid_temperature_values(self, rnd: str, okareo: Any) -> None:
-        """Test failure when the Driver temperature is not a number"""
-        self._register_and_expect_error(
-            okareo=okareo,
-            target_config={
-                "name": f"Non-Numeric Temp {rnd}",
-                "target": self._create_basic_openai_target(),
-            },
-            driver_config={
-                "temperature": "hot",
-                "name": f"Non-Numeric Temp {rnd}",
-            },  # Not a number
-            expected_error="Invalid driver_temperature value: hot. Must be a number.",
-        )

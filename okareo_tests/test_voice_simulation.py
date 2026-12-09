@@ -520,7 +520,6 @@ class TestVoiceSanity:
 
         driver = Driver(
             name=f"Sanity Driver - {rnd}",
-            temperature=0.5,
             prompt_template=DRIVER_PROMPT,
         )
 
@@ -576,7 +575,6 @@ class TestVoiceFirstTurn:
         """
         driver = Driver(
             name=f"Target Starts - {rnd}",
-            temperature=0.5,
             prompt_template=TARGET_WAITS_PROMPT,
         )
 
@@ -658,7 +656,6 @@ class TestVoiceConcurrent:
         """
         driver = Driver(
             name=f"Concurrent Driver - {rnd}",
-            temperature=0.5,
             prompt_template=DRIVER_PROMPT,
         )
 

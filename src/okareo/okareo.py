@@ -27,11 +27,13 @@ from okareo.augmentations import Augmentation
 from okareo.checks import BaseCheck, CodeBasedCheck
 from okareo.error import TestRunError
 from okareo.model_under_test import (
+    _DRIVER_TEMPERATURE_OLDER_SERVERS_REQUIRE,
     RECEIVING_CALL_DIRECTION,
     Driver,
     Simulation,
     StopConfig,
     Target,
+    _warn_ignored_driver_settings,
     describe_listener_for_run,
     fetch_test_run,
     stop_listener_for_run,
@@ -1593,14 +1595,12 @@ class Okareo:
         Returns:
             Driver: The created or updated driver.
         """
-        try:
-            if driver.temperature is not None:
-                driver.temperature = float(driver.temperature)
-        except ValueError as e:
-            raise ValueError(
-                f"Invalid driver_temperature value: {driver.temperature}. Must be a number."
-            ) from e
-        request_body = DriverModelSchema.from_dict(driver.to_dict())
+        request_body = DriverModelSchema.from_dict(
+            {
+                **driver.to_dict(),
+                "temperature": _DRIVER_TEMPERATURE_OLDER_SERVERS_REQUIRE,
+            }
+        )
         # Provenance: Drivers are shared org-wide; the column records authorship.
         # Fill the wire schema, not the Driver — Driver.to_dict() drops project_id.
         request_body = self._with_client_project(request_body, as_uuid=True)
@@ -2411,11 +2411,21 @@ class Okareo:
             prior_prompt: Optional existing prompt to refine.
             language: BCP-47 language code (e.g. "en", "es", "fr-CA").
             **driver_kwargs: Extra fields forwarded to the returned Driver
-                (e.g. voice, voice_tone, temperature).
+                (e.g. voice, voice_tone). `model_id` and `temperature` are
+                deprecated: a value passed for either is ignored, with a
+                DeprecationWarning.
 
         Returns:
             A Driver with the AI-generated name and prompt_template.
         """
+        _warn_ignored_driver_settings(
+            "generate_driver_prompt",
+            {
+                "model_id": driver_kwargs.pop("model_id", None),
+                "temperature": driver_kwargs.pop("temperature", None),
+            },
+            stacklevel=2,
+        )
         payload: Dict[str, Any] = {"user_input": user_input}
         if prior_prompt is not None:
             payload["prior_prompt"] = prior_prompt

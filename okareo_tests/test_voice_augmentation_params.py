@@ -160,7 +160,6 @@ def scenario(okareo: Okareo, rnd: str, created_in_module: LiveArtifacts) -> Any:
 def driver(rnd: str) -> Driver:
     return Driver(
         name=f"Aug Params Driver - {rnd}",
-        temperature=0.5,
         prompt_template=DRIVER_PROMPT,
     )
 
