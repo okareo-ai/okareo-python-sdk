@@ -24,7 +24,6 @@ class DriverModelSchema:
         temperature (float): Temperature of the driver model
         prompt_template (str): Prompt template for the driver model
         id (None | Unset | UUID): ID of the driver model
-        model_id (None | str | Unset): Model ID of the driver model
         voice_profile (None | str | Unset): Alias of voice_tone, kept for older clients.
         voice (None | str | Unset): Voice setting for the driver model. Use GET /v0/voices to retrieve available voice
             options.
@@ -50,7 +49,6 @@ class DriverModelSchema:
     temperature: float
     prompt_template: str
     id: None | Unset | UUID = UNSET
-    model_id: None | str | Unset = UNSET
     voice_profile: None | str | Unset = UNSET
     voice: None | str | Unset = UNSET
     language: None | str | Unset = UNSET
@@ -75,12 +73,6 @@ class DriverModelSchema:
             id = str(self.id)
         else:
             id = self.id
-
-        model_id: None | str | Unset
-        if isinstance(self.model_id, Unset):
-            model_id = UNSET
-        else:
-            model_id = self.model_id
 
         voice_profile: None | str | Unset
         if isinstance(self.voice_profile, Unset):
@@ -149,8 +141,6 @@ class DriverModelSchema:
         )
         if id is not UNSET:
             field_dict["id"] = id
-        if model_id is not UNSET:
-            field_dict["model_id"] = model_id
         if voice_profile is not UNSET:
             field_dict["voice_profile"] = voice_profile
         if voice is not UNSET:
@@ -197,15 +187,6 @@ class DriverModelSchema:
             return cast(None | Unset | UUID, data)
 
         id = _parse_id(d.pop("id", UNSET))
-
-        def _parse_model_id(data: object) -> None | str | Unset:
-            if data is None:
-                return data
-            if isinstance(data, Unset):
-                return data
-            return cast(None | str | Unset, data)
-
-        model_id = _parse_model_id(d.pop("model_id", UNSET))
 
         def _parse_voice_profile(data: object) -> None | str | Unset:
             if data is None:
@@ -305,7 +286,6 @@ class DriverModelSchema:
             temperature=temperature,
             prompt_template=prompt_template,
             id=id,
-            model_id=model_id,
             voice_profile=voice_profile,
             voice=voice,
             language=language,

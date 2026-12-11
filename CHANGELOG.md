@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Deprecated
 
+- `Driver(model_id=..., temperature=...)`, `MultiTurnDriver(driver_model_id=...,
+  driver_temperature=...)` and `generate_driver_prompt(..., temperature=...)`: Okareo picks the
+  model and the temperature of every Driver, so these arguments are ignored. Code that passes them
+  keeps working: the value is not sent, and the call emits one `DeprecationWarning`. The
+  `model_id` and `temperature` attributes of a `Driver` are always None. They will be removed in a
+  future release.
 - `BargeInAugmentation.replacement_text`: Okareo ignores it. Setting it now warns
   (`FutureWarning`); it will be removed in a future release. Use `utterance` for exact words.
 - `NoiseAugmentation.probability`: Okareo ignores it, since noise plays for the whole call.
@@ -125,6 +131,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Removed
 
+- `OKAREO_DEFAULT_DRIVER_TEMPERATURE`, and the check that a Driver temperature is a number.
+  In the generated client, `model_id` on `DriverModelResponse`, `VoiceDriverModelResponse` and
+  `DriverModelSchema`, and `temperature` on `TestDriverRequest`. A Driver reply keeps
+  `temperature`: the temperature Okareo runs the Driver at.
 - `QdrantDB`: Okareo no longer supports Qdrant retrieval Targets. The server refuses a Target
   or a run that names Qdrant with "Qdrant retrieval Targets are no longer supported." Use
   a `CustomModel` for the vector database.

@@ -130,7 +130,6 @@ def scenario(okareo: Okareo, rnd: str, created_in_module: LiveArtifacts) -> Any:
 def driver(okareo: Okareo, rnd: str, created_in_module: LiveArtifacts) -> Driver:
     driver = Driver(
         name=f"Dropout Behavior Driver - {rnd}",
-        temperature=0.5,
         prompt_template=DRIVER_PROMPT,
     )
     # Both runs upsert this Driver by name, so they reuse the one registered here.

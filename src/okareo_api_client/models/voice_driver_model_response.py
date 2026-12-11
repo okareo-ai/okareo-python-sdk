@@ -22,10 +22,9 @@ class VoiceDriverModelResponse:
     Attributes:
         id (UUID):
         name (str):
-        temperature (float):
+        temperature (float): The temperature Okareo runs this Driver at. Okareo picks it; a request cannot set it.
         prompt_template (str):
         time_created (str):
-        model_id (None | str | Unset):
         project_id (None | Unset | UUID):
         voice (None | str | Unset):
         language (None | str | Unset):
@@ -40,7 +39,6 @@ class VoiceDriverModelResponse:
     temperature: float
     prompt_template: str
     time_created: str
-    model_id: None | str | Unset = UNSET
     project_id: None | Unset | UUID = UNSET
     voice: None | str | Unset = UNSET
     language: None | str | Unset = UNSET
@@ -60,12 +58,6 @@ class VoiceDriverModelResponse:
         prompt_template = self.prompt_template
 
         time_created = self.time_created
-
-        model_id: None | str | Unset
-        if isinstance(self.model_id, Unset):
-            model_id = UNSET
-        else:
-            model_id = self.model_id
 
         project_id: None | str | Unset
         if isinstance(self.project_id, Unset):
@@ -128,8 +120,6 @@ class VoiceDriverModelResponse:
                 "time_created": time_created,
             }
         )
-        if model_id is not UNSET:
-            field_dict["model_id"] = model_id
         if project_id is not UNSET:
             field_dict["project_id"] = project_id
         if voice is not UNSET:
@@ -161,15 +151,6 @@ class VoiceDriverModelResponse:
         prompt_template = d.pop("prompt_template")
 
         time_created = d.pop("time_created")
-
-        def _parse_model_id(data: object) -> None | str | Unset:
-            if data is None:
-                return data
-            if isinstance(data, Unset):
-                return data
-            return cast(None | str | Unset, data)
-
-        model_id = _parse_model_id(d.pop("model_id", UNSET))
 
         def _parse_project_id(data: object) -> None | Unset | UUID:
             if data is None:
@@ -261,7 +242,6 @@ class VoiceDriverModelResponse:
             temperature=temperature,
             prompt_template=prompt_template,
             time_created=time_created,
-            model_id=model_id,
             project_id=project_id,
             voice=voice,
             language=language,

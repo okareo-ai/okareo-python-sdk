@@ -18,7 +18,6 @@ class TestDriverRequest:
         test_input (str): Test prompt to which the driver model will respond.
         prompt_template (None | str | Unset): Prompt template for the driver model. If not provided, backend will
             generate one based on language parameter.
-        temperature (float | None | Unset): Temperature of the driver model Default: 0.0.
         voice_profile (None | str | Unset): Alias of voice_tone, kept for older clients.
         voice (None | str | Unset): Voice setting for the driver model. Use GET /v0/voices to retrieve available voice
             options.
@@ -34,7 +33,6 @@ class TestDriverRequest:
 
     test_input: str
     prompt_template: None | str | Unset = UNSET
-    temperature: float | None | Unset = 0.0
     voice_profile: None | str | Unset = UNSET
     voice: None | str | Unset = UNSET
     language: None | str | Unset = UNSET
@@ -51,12 +49,6 @@ class TestDriverRequest:
             prompt_template = UNSET
         else:
             prompt_template = self.prompt_template
-
-        temperature: float | None | Unset
-        if isinstance(self.temperature, Unset):
-            temperature = UNSET
-        else:
-            temperature = self.temperature
 
         voice_profile: None | str | Unset
         if isinstance(self.voice_profile, Unset):
@@ -103,8 +95,6 @@ class TestDriverRequest:
         )
         if prompt_template is not UNSET:
             field_dict["prompt_template"] = prompt_template
-        if temperature is not UNSET:
-            field_dict["temperature"] = temperature
         if voice_profile is not UNSET:
             field_dict["voice_profile"] = voice_profile
         if voice is not UNSET:
@@ -133,15 +123,6 @@ class TestDriverRequest:
             return cast(None | str | Unset, data)
 
         prompt_template = _parse_prompt_template(d.pop("prompt_template", UNSET))
-
-        def _parse_temperature(data: object) -> float | None | Unset:
-            if data is None:
-                return data
-            if isinstance(data, Unset):
-                return data
-            return cast(float | None | Unset, data)
-
-        temperature = _parse_temperature(d.pop("temperature", UNSET))
 
         def _parse_voice_profile(data: object) -> None | str | Unset:
             if data is None:
@@ -200,7 +181,6 @@ class TestDriverRequest:
         test_driver_request = cls(
             test_input=test_input,
             prompt_template=prompt_template,
-            temperature=temperature,
             voice_profile=voice_profile,
             voice=voice,
             language=language,

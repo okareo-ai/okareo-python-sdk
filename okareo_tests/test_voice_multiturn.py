@@ -110,7 +110,6 @@ def run_voice_multiturn_test(
 
     driver = Driver(
         name=f"Voice Simulation Driver - {rnd}",
-        temperature=0.5,
         prompt_template=DRIVER_PROMPT_TEMPLATE,
     )
 
@@ -185,7 +184,6 @@ VOICE_PROFILE_DRIVERS = [
         "Fixed",
         {
             "name": "Voice Simulation Driver Profile (fixed)",
-            "temperature": 0.5,
             "prompt_template": FRUSTRATED_PROMPT,
             "voice_profile": "angry",
             "voice": "ophelia",
@@ -196,7 +194,6 @@ VOICE_PROFILE_DRIVERS = [
         "Templated",
         {
             "name": "Voice Simulation Driver Profile (templated)",
-            "temperature": 0.5,
             "prompt_template": FRUSTRATED_PROMPT,
             "voice_tone": "{scenario_input.voice_profile}",
             "voice": "{scenario_input.voice_name}",

@@ -545,7 +545,6 @@ def test_simulation_trace_consistency_matching_and_mismatching(
 
     driver = Driver(
         name=f"Trace Consistency Driver {rnd}",
-        temperature=0,
     )
 
     # Create scenario
@@ -613,7 +612,6 @@ def test_voice_simulation_trace_consistency_matching_and_mismatching(
 
     driver = Driver(
         name=f"Voice Trace Driver - {rnd}",
-        temperature=0.5,
         prompt_template="You are a customer asking about store hours. Keep it brief.",
     )
 

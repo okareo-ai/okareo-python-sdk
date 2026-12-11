@@ -7,6 +7,7 @@ import ssl
 import threading
 import time
 import urllib
+import warnings
 from abc import abstractmethod
 from base64 import b64encode
 from datetime import datetime
@@ -2974,9 +2975,27 @@ class CustomEndpointTarget(BaseModel):
         return result
 
 
-# The temperature the Okareo app gives a new Driver, and the one the server falls back
-# to. POST /v0/driver requires a number, so a Driver with no temperature is sent this.
-OKAREO_DEFAULT_DRIVER_TEMPERATURE = 0.8
+# Okareo picks the model and the temperature of every Driver. Servers released before
+# that require a Driver temperature on a new Driver and on a Target saved with a
+# MultiTurnDriver; this is the value they used by default. Later servers ignore it.
+_DRIVER_TEMPERATURE_OLDER_SERVERS_REQUIRE = 0.8
+
+
+def _warn_ignored_driver_settings(
+    owner: str, passed: Dict[str, Any], stacklevel: int
+) -> None:
+    """One DeprecationWarning that names the Driver model or temperature arguments a
+    caller passed. ``stacklevel`` counts from the function that calls this one."""
+    names = [name for name, value in passed.items() if value is not None]
+    if not names:
+        return
+    verb = "is" if len(names) == 1 else "are"
+    warnings.warn(
+        f"{owner}: {' and '.join(names)} {verb} deprecated and ignored. "
+        "Okareo picks the Driver's model and temperature.",
+        DeprecationWarning,
+        stacklevel=stacklevel + 1,
+    )
 
 
 @_attrs_define
@@ -2984,14 +3003,15 @@ class Driver:
     """Driver configuration used to simulate the caller side of a conversation.
 
     Registered via `Okareo.create_or_update_driver(...)` and used by
-    `Okareo.run_simulation(...)`. Leave `temperature` unset (or None) to get
-    Okareo's default, 0.8.
+    `Okareo.run_simulation(...)`. Okareo picks the model the Driver runs on and
+    its temperature. `model_id` and `temperature` are deprecated: a value passed
+    for either is ignored, with a DeprecationWarning.
     """
 
     name: str
     prompt_template: str = "{scenario_input}"
-    model_id: Optional[str] = None
-    temperature: Optional[float] = None
+    model_id: Optional[str] = field(default=None, repr=False, eq=False)
+    temperature: Optional[float] = field(default=None, repr=False, eq=False)
     id: Optional[Union[str, UUID]] = None
     time_created: Optional[str] = datetime.now().isoformat()
     project_id: Optional[Union[str, UUID]] = None
@@ -3014,15 +3034,18 @@ class Driver:
     # conversation; a list from a scenario row may not carry a Prompt step.
     steps: Optional[Union[List[dict], str]] = None
 
+    def __attrs_post_init__(self) -> None:
+        _warn_ignored_driver_settings(
+            "Driver",
+            {"model_id": self.model_id, "temperature": self.temperature},
+            stacklevel=3,
+        )
+        self.model_id = None
+        self.temperature = None
+
     def to_dict(self) -> dict:
         d: dict = {
             "name": self.name,
-            "temperature": (
-                self.temperature
-                if self.temperature is not None
-                else OKAREO_DEFAULT_DRIVER_TEMPERATURE
-            ),
-            "model_id": self.model_id,
             "prompt_template": self.prompt_template,
             "time_created": self.time_created,
             "voice": self.voice,
@@ -3043,10 +3066,6 @@ class Driver:
         self.id = response.id
         if response.prompt_template:
             self.prompt_template = response.prompt_template
-        if response.model_id:
-            self.model_id = response.model_id
-        if response.temperature:
-            self.temperature = response.temperature
         if response.time_created:
             self.time_created = response.time_created
         if response.project_id:
@@ -3208,8 +3227,10 @@ class MultiTurnDriver(BaseModel):
     Arguments:
         target: Target model under test to use in the multiturn evaluation.
         stop_check: A valid StopConfig or a dict that can be converted to StopConfig.
-        driver_model_id: Model ID to use for the driver model (e.g., "gpt-4.1").
-        driver_temperature: Parameter for controlling the randomness of the driver model's output.
+        driver_model_id: Deprecated and ignored, with a DeprecationWarning. Okareo picks
+            the Driver's model.
+        driver_temperature: Deprecated and ignored, with a DeprecationWarning. Okareo
+            picks the Driver's temperature.
         repeats: Number of times to run a conversation per scenario row. Defaults to 1.
         max_turns: Maximum number of turns to run in a conversation. Defaults to 5.
         first_turn: Name of model (i.e., "target" or "driver") that should initiate each conversation. Defaults to "target".
@@ -3229,8 +3250,8 @@ class MultiTurnDriver(BaseModel):
         TwilioVoiceTarget,
     ]
     stop_check: Union[StopConfig, dict, None] = None
-    driver_model_id: Optional[str] = None
-    driver_temperature: Optional[float] = 0.8
+    driver_model_id: Optional[str] = field(default=None, repr=False, eq=False)
+    driver_temperature: Optional[float] = field(default=None, repr=False, eq=False)
     repeats: Optional[int] = 1
     max_turns: Optional[int] = 5
     first_turn: Optional[str] = "target"
@@ -3238,6 +3259,16 @@ class MultiTurnDriver(BaseModel):
     checks_at_every_turn: Optional[bool] = False
 
     def __attrs_post_init__(self) -> None:
+        _warn_ignored_driver_settings(
+            "MultiTurnDriver",
+            {
+                "driver_model_id": self.driver_model_id,
+                "driver_temperature": self.driver_temperature,
+            },
+            stacklevel=3,
+        )
+        self.driver_model_id = None
+        self.driver_temperature = None
         if isinstance(self.stop_check, dict):
             self.stop_check = StopConfig(**self.stop_check)
 
@@ -3245,8 +3276,7 @@ class MultiTurnDriver(BaseModel):
         target_params = self.target.params()
         deprecated_params = {
             "deprecated_params": {
-                "driver_model_id": self.driver_model_id,
-                "driver_temperature": self.driver_temperature,
+                "driver_temperature": _DRIVER_TEMPERATURE_OLDER_SERVERS_REQUIRE,
                 "driver_prompt_template": self.driver_prompt_template,
                 "repeats": self.repeats,
                 "max_turns": self.max_turns,
