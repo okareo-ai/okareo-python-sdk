@@ -143,7 +143,7 @@ def fake_nats(monkeypatch: pytest.MonkeyPatch) -> FakeNats:
     fake = FakeNats()
 
     async def fake_connect(
-        self: ModelUnderTest, jwt: str, seed: str, local: str
+        self: ModelUnderTest, jwt: str, seed: str, local: str, *_rest: Any
     ) -> FakeNats:
         fake.loop = asyncio.get_running_loop()
         return fake
