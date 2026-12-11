@@ -1,21 +1,21 @@
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Union
 from unittest.mock import Mock
 
 import pytest
-from okareo_tests.common import OPENAI_API_KEY, OPENAI_MODEL, random_string
+from okareo_tests.common import random_string
 from pytest_httpx import HTTPXMock
 
 from okareo import ModelUnderTest, Okareo
 from okareo.error import TestRunError
 from okareo.model_under_test import (
     AuthConfig,
-    CohereModel,
     CustomEndpointTarget,
+    CustomModel,
     EndSessionConfig,
-    OpenAIModel,
-    OpenAIVoiceTarget,
+    ModelInvocation,
+    PhoneTarget,
     SessionConfig,
     SipTarget,
     Target,
@@ -31,6 +31,11 @@ MOCK_UUID_2 = "1256f5d7-4ac4-4568-9d44-24750aa08d1a"
 VECTOR_DB_NEEDS_CUSTOM_MODEL = (
     "A retrieval run needs a CustomModel for the vector database"
 )
+SCENARIO_ROW = {
+    "id": MOCK_UUID,
+    "input": "example question or statement",
+    "result": "example result",
+}
 
 GLOBAL_PROJECT_RESPONSE = [
     {
@@ -64,6 +69,13 @@ def get_mut_fixture(name: Optional[str] = None) -> dict:
         "tags": ["ci-testing"],
         "time_created": "foo",
     }
+
+
+class FirstWord(CustomModel):
+    def invoke(self, input_value: Union[dict, list, str]) -> ModelInvocation:
+        return ModelInvocation(
+            model_prediction=str(input_value).split(" ")[0], model_input=input_value
+        )
 
 
 def test_register_model(httpx_mock: HTTPXMock) -> None:
@@ -113,6 +125,8 @@ def test_mut_test_run(httpx_mock: HTTPXMock) -> None:
         },
     )
     httpx_mock.add_response(status_code=201, json=mut_fixture)
+    # A CustomModel answers the Scenario's rows in this process before the Run is created.
+    httpx_mock.add_response(status_code=200, json=[SCENARIO_ROW])
     httpx_mock.add_response(
         status_code=201,
         json={
@@ -141,17 +155,11 @@ def test_mut_test_run(httpx_mock: HTTPXMock) -> None:
     mut = okareo.register_model(
         name=mut_fixture["name"],
         tags=mut_fixture["tags"],
-        model=OpenAIModel(
-            model_id=OPENAI_MODEL,
-            temperature=1,
-            system_prompt_template="system_prompt_template",
-        ),
+        model=FirstWord(name=mut_fixture["name"]),
     )
 
     # use the scenario id from one of the scenario set notebook examples
-    test_run_item = mut.run_test(
-        scenario=response, name="CI run test", api_key=OPENAI_API_KEY
-    )
+    test_run_item = mut.run_test(scenario=response, name="CI run test")
     assert test_run_item.name == "CI run test"
 
 
@@ -172,6 +180,8 @@ def test_mut_test_run_with_id(httpx_mock: HTTPXMock) -> None:
         },
     )
     httpx_mock.add_response(status_code=201, json=mut_fixture)
+    # A CustomModel answers the Scenario's rows in this process before the Run is created.
+    httpx_mock.add_response(status_code=200, json=[SCENARIO_ROW])
     httpx_mock.add_response(
         status_code=201,
         json={
@@ -198,11 +208,7 @@ def test_mut_test_run_with_id(httpx_mock: HTTPXMock) -> None:
     mut = okareo.register_model(
         name=mut_fixture["name"],
         tags=mut_fixture["tags"],
-        model=OpenAIModel(
-            model_id=OPENAI_MODEL,
-            temperature=1,
-            system_prompt_template="system_prompt_template",
-        ),
+        model=FirstWord(name=mut_fixture["name"]),
     )
 
     # use the scenario id from one of the scenario set notebook examples
@@ -210,7 +216,6 @@ def test_mut_test_run_with_id(httpx_mock: HTTPXMock) -> None:
     test_run_item = mut.run_test(
         scenario=response.scenario_id,
         name="CI run test",
-        api_key=OPENAI_API_KEY,
     )
     assert test_run_item.name == "CI run test"
 
@@ -261,32 +266,6 @@ def test_get_test_run(httpx_mock: HTTPXMock) -> None:
     assert result
 
 
-def test_missing_api_key_test_run_modelv2(httpx_mock: HTTPXMock) -> None:
-    httpx_mock.add_response(
-        json=GLOBAL_PROJECT_RESPONSE,
-        status_code=201,
-    )
-    httpx_mock.add_response(status_code=201, json=get_mut_fixture())
-    okareo = Okareo("api-key", "http://mocked.com")
-    mut = okareo.register_model(
-        name="complex model test",
-        model=[
-            CohereModel(model_id="foo", model_type="classify"),
-            OpenAIModel(),
-        ],
-    )
-
-    with pytest.raises(
-        TestRunError, match="Number of models and API keys does not match"
-    ):
-        mut.run_test(
-            name="quick test",
-            scenario=Mock(),
-            calculate_metrics=True,
-            api_keys={"cohere": "foo"},
-        )
-
-
 def test_missing_vector_db_key_test_run_modelv2(httpx_mock: HTTPXMock) -> None:
     httpx_mock.add_response(
         json=GLOBAL_PROJECT_RESPONSE,
@@ -297,7 +276,7 @@ def test_missing_vector_db_key_test_run_modelv2(httpx_mock: HTTPXMock) -> None:
     mut = okareo.register_model(
         name="complex model test",
         model=[
-            CohereModel(model_id="foo", model_type="embed"),
+            CustomEndpointTarget(None, MINIMAL_TURN),
         ],
     )
 
@@ -307,7 +286,6 @@ def test_missing_vector_db_key_test_run_modelv2(httpx_mock: HTTPXMock) -> None:
             scenario=Mock(),
             calculate_metrics=True,
             test_run_type=TestRunType.INFORMATION_RETRIEVAL,
-            api_keys={"cohere": "foo"},
         )
 
 
@@ -415,14 +393,14 @@ def test_sip_target_marks_password_sensitive() -> None:
 
 def test_target_to_dict_other_voice_targets_have_no_sensitive_fields() -> None:
     tgt = Target(
-        name="OpenAI Voice",
-        target=OpenAIVoiceTarget(model="gpt-realtime"),
+        name="Phone Voice",
+        target=PhoneTarget(phone_number="+15551234567"),
     )
     payload = tgt.to_dict()
 
-    # Only Twilio declares sensitive fields, others should not
+    # A PhoneTarget holds no credential, so it declares no sensitive fields.
     assert "sensitive_fields" not in payload
-    assert payload["target"]["edge_type"] == "openai"
+    assert payload["target"]["edge_type"] == "twilio"
 
 
 # ---------------------------------------------------------------------------

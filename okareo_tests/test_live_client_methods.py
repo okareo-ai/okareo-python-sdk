@@ -20,7 +20,6 @@ from okareo.model_under_test import (
     CustomModel,
     CustomMultiturnTarget,
     Driver,
-    GenerationModel,
     ModelInvocation,
     Target,
 )
@@ -78,10 +77,10 @@ def test_target_is_registered_read_back_and_deleted(
 ) -> None:
     name = unique_name("target")
 
-    # Registering a generation Target stores its config; no model is called.
+    # Registering a CustomModel stores its config; no model is called.
     registered = okareo.register_model(
         name=name,
-        model=GenerationModel(system_prompt_template=f"Summarize: {name}"),
+        model=FirstWord(name=name),
         update=True,
     )
     created.target(registered.mut_id)

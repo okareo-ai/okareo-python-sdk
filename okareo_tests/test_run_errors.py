@@ -8,7 +8,7 @@ from okareo_tests.common import random_string
 from pytest_httpx import HTTPXMock
 
 from okareo import Okareo
-from okareo.model_under_test import Driver, OpenAIModel, Target
+from okareo.model_under_test import CustomEndpointTarget, Driver, Target, TurnConfig
 
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "NOT SET")
 
@@ -60,17 +60,15 @@ def okareo(httpx_mock: HTTPXMock) -> Okareo:
 class TestMultiturnErrors:
     """Tests for the errors the SDK raises itself, before a Simulation reaches the server."""
 
-    def _create_basic_openai_target(self, temperature: float = 0) -> Any:
-        """Helper method to create a basic OpenAI target model"""
-        return OpenAIModel(
-            model_id="gpt-4o-2024-11-20",
-            temperature=temperature,
-            system_prompt_template="test prompt",
+    def _create_basic_target(self) -> Any:
+        """Helper method to create a basic custom endpoint Target"""
+        return CustomEndpointTarget(
+            None, TurnConfig(url="https://api.example.com/message", method="POST")
         )
 
     def _create_basic_api_keys(self) -> Any:
         """Helper method to create basic API keys configuration"""
-        return {"openai": OPENAI_API_KEY, "driver": OPENAI_API_KEY}
+        return {"driver": OPENAI_API_KEY}
 
     def _register_and_expect_error(
         self,
@@ -155,7 +153,7 @@ class TestMultiturnErrors:
         }
 
         target_config = {
-            "target": self._create_basic_openai_target(),
+            "target": self._create_basic_target(),
             "name": f"Invalid Stop Check {rnd}",
         }
 
