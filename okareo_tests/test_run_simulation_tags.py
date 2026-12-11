@@ -14,7 +14,7 @@ from uuid import UUID
 import pytest
 from pytest_httpx import HTTPXMock
 
-from okareo.model_under_test import OpenAIModel, Target
+from okareo.model_under_test import PhoneTarget, Target
 from okareo.okareo import Okareo
 from okareo_api_client.models.scenario_set_response import ScenarioSetResponse
 from okareo_api_client.models.scenario_type import ScenarioType
@@ -23,12 +23,7 @@ MOCK_UUID = "0156f5d7-4ac4-4568-9d44-24750aa08d1a"
 
 SIMULATION_TAGS = ["driver-hangup-validation", "bare", "voice"]
 
-OPENAI_TARGET_MODEL = {
-    "type": "openai",
-    "model_id": "gpt-4o-mini",
-    "temperature": 0,
-    "system_prompt_template": "Be helpful",
-}
+PHONE_TARGET = PhoneTarget(phone_number="+15551234567")
 
 
 @pytest.fixture
@@ -72,7 +67,7 @@ def _add_target_registration_response(httpx_mock: HTTPXMock) -> None:
             "tags": SIMULATION_TAGS,
             "time_created": datetime.now().isoformat(),
             "version": 1,
-            "models": {"openai": OPENAI_TARGET_MODEL},
+            "models": {"voice": PHONE_TARGET.params()},
         },
         status_code=201,
     )
@@ -84,7 +79,7 @@ def _add_target_lookup_response(httpx_mock: HTTPXMock) -> None:
         json={
             "id": MOCK_UUID,
             "name": "target",
-            "target": OPENAI_TARGET_MODEL,
+            "target": PHONE_TARGET.params(),
         },
         status_code=200,
     )
@@ -132,14 +127,7 @@ def test_run_simulation_sends_tags_on_test_run_payload_for_target_object(
     okareo_client.run_simulation(
         name="tagged sim",
         scenario=_scenario(),
-        target=Target(
-            name="target",
-            target=OpenAIModel(
-                model_id="gpt-4o-mini",
-                temperature=0,
-                system_prompt_template="Be helpful",
-            ),
-        ),
+        target=Target(name="target", target=PHONE_TARGET),
         tags=SIMULATION_TAGS,
     )
 

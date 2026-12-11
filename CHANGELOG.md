@@ -144,11 +144,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   sends the run: "A retrieval run needs a CustomModel for the vector database." This
   includes a Target registered with `PineconeDb` before this release. Use a `CustomModel`
   for the vector database.
+- `OpenAIModel`, `GenerationModel` and `CohereModel`: Okareo no longer supports prompt-based
+  Targets. The server refuses to register one with a 422: "Prompt-based Targets are no longer
+  supported." A run on a stored prompt-based Target gets a 400 with the same sentence.
+  `Target` and `MultiTurnDriver` no longer accept these classes. A Target is now your own
+  system: use a `CustomModel` that calls your model for an evaluation, and a
+  `CustomMultiturnTarget`, a `CustomEndpointTarget` or a voice Target for a simulation.
+- `OpenAIVoiceTarget` and `DeepgramVoiceTarget`: these are prompt-based voice Targets, and the
+  server refuses them with the same sentence. `Target` and `MultiTurnDriver` no longer accept
+  them. To simulate calls to your own voice agent, use a `PhoneTarget`, a `TwilioVoiceTarget`,
+  a `SipTarget`, a `VonagePhoneTarget` or a `TelnyxPhoneTarget`.
+- The check in `run_test` and `submit_test` that the number of models matches the number of API
+  keys ("Number of models and API keys does not match"). `run_test` raised it as a
+  `TestRunError` and `submit_test` raised it as a `MissingApiKeyError`. No Target needs an API
+  key from the SDK now, so the check guarded nothing. `MissingApiKeyError` stays importable from
+  `okareo.error`.
 - `OpenAIAssistantModel` and the `openai_assistant` Target type. OpenAI shut down the
   Assistants API on 2026-08-26 — `/v1/assistants`, `/v1/threads`, and `/v1/threads/runs`
   now return errors, with no grace period — so this Target type can no longer run.
-  Use `GenerationModel` for a prompt-driven OpenAI Target, or `CustomEndpointTarget`
-  to point at a hosted agent.
+  Use `CustomEndpointTarget` to point at a hosted agent.
 - References to retired predefined checks (`is_best_option`, `is_code_functional`,
   `does_code_compile`, `contains_all_imports`), which are no longer available in
   the Okareo platform.

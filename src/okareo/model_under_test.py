@@ -25,7 +25,6 @@ from tqdm import tqdm  # type: ignore
 from okareo.context_token_path import one_context_token_path
 from okareo.error import (
     ListenerBindError,
-    MissingApiKeyError,
     MissingVectorDbError,
     TestRunError,
 )
@@ -500,14 +499,6 @@ class ModelUnderTest(AsyncProcessorMixin):
             raise MissingVectorDbError(
                 "A retrieval run needs a CustomModel for the vector database."
             )
-
-        if (
-            "custom" not in model_names  # custom is a model without a key
-            and test_run_type
-            != TestRunType.MULTI_TURN  # driver can have 2 keys for driver and target
-            and len(model_names) != len(run_api_keys)
-        ):
-            raise MissingApiKeyError("Number of models and API keys does not match")
 
         return run_api_keys
 
@@ -1886,100 +1877,6 @@ class ModelInvocation:
         }
 
 
-@define
-class OpenAIModel(BaseModel):
-    """
-    An OpenAI model definition with prompt template and relevant parameters for an Okareo evaluation.
-
-    Arguments:
-        model_id: Model ID to request from OpenAI completion.
-            For list of available models, see https://platform.openai.com/docs/models
-        temperature: Parameter for controlling the randomness of the model's output.
-        system_prompt_template: `System` role prompt template to pass to the model. Uses mustache syntax for variable substitution, e.g. `{scenario_input}`.
-        user_prompt_template: `User` role prompt template to pass to the model. Uses mustache syntax for variable substitution, e.g. `{scenario_input}`
-        dialog_template: Dialog template in OpenAI message format to pass to the model. Uses mustache syntax for variable substitution.
-        tools: List of tools to pass to the model.
-    """
-
-    type = "openai"
-    model_id: str = field(default="gpt-4o-mini")
-    temperature: float = field(default=0)
-    system_prompt_template: Optional[str] = None
-    user_prompt_template: Optional[str] = None
-    dialog_template: Optional[str] = None
-    tools: Optional[List] = None
-
-    def params(self) -> dict:
-        return {
-            "model_id": self.model_id,
-            "temperature": self.temperature,
-            "system_prompt_template": self.system_prompt_template,
-            "user_prompt_template": self.user_prompt_template,
-            "dialog_template": self.dialog_template,
-            "type": self.type,
-            "tools": self.tools,
-        }
-
-
-@define
-class GenerationModel(BaseModel):
-    """An LLM definition with prompt template and relevant parameters for an Okareo evaluation.
-
-    Arguments:
-        model_id: Model ID to request for LLM completion.
-        temperature: Parameter for controlling the randomness of the model's output.
-        system_prompt_template: `System` role prompt template to pass to the model. Uses mustache syntax for variable substitution, e.g. `{scenario_input}`.
-        user_prompt_template: `User` role prompt template to pass to the model. Uses mustache syntax for variable substitution, e.g. `{scenario_input}`
-        dialog_template: Dialog template in OpenAI message format to pass to the model. Uses mustache syntax for variable substitution.
-        tools: List of tools to pass to the model.
-    """
-
-    type = "generation"
-    model_id: str = field(default="gpt-4o-mini")
-    temperature: float = field(default=0)
-    system_prompt_template: Optional[str] = None
-    user_prompt_template: Optional[str] = None
-    dialog_template: Optional[str] = None
-    tools: Optional[List] = None
-
-    def params(self) -> dict:
-        return {
-            "model_id": self.model_id,
-            "temperature": self.temperature,
-            "system_prompt_template": self.system_prompt_template,
-            "user_prompt_template": self.user_prompt_template,
-            "dialog_template": self.dialog_template,
-            "type": self.type,
-            "tools": self.tools,
-        }
-
-
-@_attrs_define
-class CohereModel(BaseModel):
-    """
-    A Cohere model definition with prompt template and relevant parameters for an Okareo evaluation.
-
-    Arguments:
-        model_id: Model ID to request for the Cohere completion.
-            For a full list of available models, see https://docs.cohere.com/v2/docs/models
-        model_type: Type of application for the Cohere model. Currently, we support 'classify' and 'embed'.
-        input_type: Input type for the Cohere embedding model.
-            For more details, see https://docs.cohere.com/v2/docs/embeddings#the-input_type-parameter
-    """
-
-    type = "cohere"
-    model_id: str
-    model_type: str
-    input_type: Optional[str] = None
-
-    def params(self) -> dict:
-        return {
-            "model_id": self.model_id,
-            "model_type": self.model_type,
-            "input_type": self.input_type,
-        }
-
-
 @_attrs_define
 class CustomModel(BaseModel):
     """A custom model definition for an Okareo evaluation.
@@ -2175,8 +2072,7 @@ class VoiceTarget(BaseModel):
     Base class for realtime voice targets in Okareo multiturn simulation.
 
     Voice targets are used as `Target.target` when calling
-    `Okareo.run_simulation(...)`. They execute server-side and follow the same
-    API key pattern as other targets (pass keys via `api_keys`).
+    `Okareo.run_simulation(...)`. They execute server-side.
 
     Subclasses define provider-specific fields and implement `params()`.
     """
@@ -2190,58 +2086,6 @@ class VoiceTarget(BaseModel):
 
     def get_sensitive_fields(self) -> list[str]:
         return []
-
-
-@_attrs_define
-class OpenAIVoiceTarget(VoiceTarget):
-    """
-    OpenAI Realtime API voice target for Okareo multiturn evaluation.
-
-    Arguments:
-        model: Model ID for OpenAI Realtime. Default: "gpt-realtime".
-        instructions: System instructions for the voice agent. Default: "Be brief and helpful."
-        output_voice: Voice ID for TTS output. Options: "alloy", "echo", "fable", "onyx", "nova", "shimmer".
-    """
-
-    edge_type = "openai"
-    model: str = field(default="gpt-realtime")
-    instructions: str = field(default="Be brief and helpful.")
-    output_voice: str = field(default="alloy")
-
-    def params(self) -> dict:
-        return {
-            "type": self.type,
-            "edge_type": self.edge_type,
-            "model": self.model,
-            "instructions": self.instructions,
-            "output_voice": self.output_voice,
-        }
-
-
-@_attrs_define
-class DeepgramVoiceTarget(VoiceTarget):
-    """
-    Deepgram voice target for Okareo multiturn evaluation.
-
-    Arguments:
-        model: Model ID for Deepgram. Default: "aura-2".
-        instructions: System instructions for the voice agent. Default: "Be brief and helpful."
-        output_voice: Voice ID for TTS output. Example: "aura-2-thalia-en".
-    """
-
-    edge_type = "deepgram"
-    model: str = field(default="aura-2")
-    instructions: str = field(default="Be brief and helpful.")
-    output_voice: str = field(default="aura-2-thalia-en")
-
-    def params(self) -> dict:
-        return {
-            "type": self.type,
-            "edge_type": self.edge_type,
-            "model": self.model,
-            "instructions": self.instructions,
-            "output_voice": self.output_voice,
-        }
 
 
 @_attrs_define
@@ -3108,13 +2952,9 @@ class Target:
 
     name: str
     target: Union[
-        OpenAIModel,
         CustomMultiturnTarget,
-        GenerationModel,
         CustomEndpointTarget,
         CustomMultiturnTargetAsync,
-        OpenAIVoiceTarget,
-        DeepgramVoiceTarget,
         TwilioVoiceTarget,
         PhoneTarget,
         SipTarget,
@@ -3240,13 +3080,9 @@ class MultiTurnDriver(BaseModel):
 
     type = "driver"
     target: Union[
-        OpenAIModel,
         CustomMultiturnTarget,
         CustomMultiturnTargetAsync,
-        GenerationModel,
         CustomEndpointTarget,
-        OpenAIVoiceTarget,
-        DeepgramVoiceTarget,
         TwilioVoiceTarget,
     ]
     stop_check: Union[StopConfig, dict, None] = None

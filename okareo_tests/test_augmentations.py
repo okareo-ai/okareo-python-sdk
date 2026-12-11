@@ -16,12 +16,13 @@ from okareo.augmentations import (
     NoiseAugmentation,
     SecondarySpeakerAugmentation,
 )
-from okareo.model_under_test import OpenAIModel, Simulation, Target
+from okareo.model_under_test import PhoneTarget, Simulation, Target
 from okareo.okareo import Okareo
 from okareo_api_client.models.scenario_set_response import ScenarioSetResponse
 from okareo_api_client.models.scenario_type import ScenarioType
 
 MOCK_UUID = "0156f5d7-4ac4-4568-9d44-24750aa08d1a"
+PHONE_TARGET = PhoneTarget(phone_number="+15551234567")
 
 
 @pytest.fixture
@@ -286,14 +287,7 @@ def test_run_simulation_serializes_augmentation_payload(
             "tags": [],
             "time_created": datetime.now().isoformat(),
             "version": 1,
-            "models": {
-                "openai": {
-                    "type": "openai",
-                    "model_id": "gpt-4o-mini",
-                    "temperature": 0,
-                    "system_prompt_template": "Be helpful",
-                }
-            },
+            "models": {"voice": PHONE_TARGET.params()},
         },
         status_code=201,
     )
@@ -322,11 +316,7 @@ def test_run_simulation_serializes_augmentation_payload(
         scenario=scenario,
         target=Target(
             name="target",
-            target=OpenAIModel(
-                model_id="gpt-4o-mini",
-                temperature=0,
-                system_prompt_template="Be helpful",
-            ),
+            target=PHONE_TARGET,
         ),
         augmentation=Augmentation(
             noise=NoiseAugmentation(profile="cafeteria", snr_db=10)
@@ -422,14 +412,7 @@ def _simulation_params_sent_by(
             "tags": [],
             "time_created": datetime.now().isoformat(),
             "version": 1,
-            "models": {
-                "openai": {
-                    "type": "openai",
-                    "model_id": "gpt-4o-mini",
-                    "temperature": 0,
-                    "system_prompt_template": "Be helpful",
-                }
-            },
+            "models": {"voice": PHONE_TARGET.params()},
         },
         status_code=201,
     )
@@ -456,11 +439,7 @@ def _simulation_params_sent_by(
         ),
         target=Target(
             name="target",
-            target=OpenAIModel(
-                model_id="gpt-4o-mini",
-                temperature=0,
-                system_prompt_template="Be helpful",
-            ),
+            target=PHONE_TARGET,
         ),
         **simulation_kwargs,
     )
