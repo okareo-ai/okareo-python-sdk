@@ -4,7 +4,12 @@ from typing import Optional, Union
 from unittest.mock import Mock
 
 import pytest
-from okareo_tests.common import random_string
+from okareo_tests.common import (
+    API_KEY,
+    OkareoAPIhost,
+    integration,
+    random_string,
+)
 from pytest_httpx import HTTPXMock
 
 from okareo import ModelUnderTest, Okareo
@@ -78,28 +83,34 @@ class FirstWord(CustomModel):
         )
 
 
-def test_register_model(httpx_mock: HTTPXMock) -> None:
+@integration
+def test_register_model(httpx_mock: HTTPXMock, okareo_api: OkareoAPIhost) -> None:
     fixture = get_mut_fixture()
-    httpx_mock.add_response(
-        json=GLOBAL_PROJECT_RESPONSE,
-        status_code=201,
-    )
-    httpx_mock.add_response(status_code=201, json=fixture)
+    if okareo_api.is_mock:
+        httpx_mock.add_response(
+            json=GLOBAL_PROJECT_RESPONSE,
+            status_code=201,
+        )
+        httpx_mock.add_response(status_code=201, json=fixture)
 
-    okareo = Okareo("api-key", "http://mocked.com")
+    okareo = Okareo(api_key=API_KEY, base_path=okareo_api.path)
     mut = okareo.register_model(name=fixture["name"], tags=fixture["tags"])
     assert mut.name == fixture["name"]
 
 
-def test_add_datapoint_optional_integration(httpx_mock: HTTPXMock) -> None:
+@integration
+def test_add_datapoint_optional_integration(
+    httpx_mock: HTTPXMock, okareo_api: OkareoAPIhost
+) -> None:
     fixture = get_mut_fixture()
-    httpx_mock.add_response(
-        json=GLOBAL_PROJECT_RESPONSE,
-        status_code=201,
-    )
-    httpx_mock.add_response(status_code=201, json=fixture)
+    if okareo_api.is_mock:
+        httpx_mock.add_response(
+            json=GLOBAL_PROJECT_RESPONSE,
+            status_code=201,
+        )
+        httpx_mock.add_response(status_code=201, json=fixture)
 
-    okareo = Okareo("api-key", "http://mocked.com")
+    okareo = Okareo(api_key=API_KEY, base_path=okareo_api.path)
     mut = okareo.register_model(name=fixture["name"], tags=fixture["tags"])
     dp = mut.add_data_point(
         feedback=0,
