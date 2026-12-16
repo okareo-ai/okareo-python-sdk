@@ -1,12 +1,4 @@
-"""Live tests of the simulation_trace_consistency Check: a Simulation, two traces posted under its context token
-(one matching the conversation, one with the caller's lines cut short), and an evaluation that must pass the first
-and fail the second.
-
-The server suite covers the linkage and the evaluation (``traces/test_simulation_trace_consistency.py``) but not
-the judge's verdicts, which are a model's; these tests keep them. Everything they create is deleted afterwards
-through the `created` fixture: the trace datapoints go with the Runs that hold them. Marked `live`: they call a
-real Okareo backend and skip when OKAREO_API_KEY is unset.
-"""
+"""Live tests of trace ingestion: the SDK posts traces, spans and logs, and the server stores them."""
 
 import base64
 import json
@@ -261,6 +253,56 @@ def send_otel_trace(
 # ============================================================================
 # Trace Endpoint Tests
 # ============================================================================
+
+
+def test_traces_endpoint_with_verification(api_key: Any, base_url: Any) -> Any:
+    """Test sending trace data to the /traces endpoint with verification."""
+    reset_timing()  # Reset timing for this test
+
+    # Generate identifiers for this test
+    test_id = generate_random_string()
+    session_id = str(uuid.uuid4())
+    logger.debug(f"Using test_id: {test_id}, session_id: {session_id}")
+
+    # Build and send trace using shared utilities
+    messages = [{"role": "user", "content": f"Test message with {test_id}"}]
+    completion = f"Response to {test_id}"
+
+    payload = build_otel_trace_payload(
+        session_id=session_id,
+        messages=messages,
+        completion=completion,
+        test_identifier=test_id,
+        service_name="litellm",
+        model_name="gemini-2.5-pro-exp-03-25",
+        system_name="vertex_ai",
+    )
+
+    response = send_otel_trace(payload, api_key, base_url)
+
+    # Assert response
+    assert (
+        response.status_code == 201
+    ), f"Expected status code 201, got {response.status_code}: {response.text}"
+
+    # Verify the response data
+    try:
+        response_data = response.json()
+        assert response_data.get("status") == "success"
+        assert "message" in response_data
+        logger.debug(f"Response: {response_data}")
+    except ValueError:
+        # If response is not JSON, just check status code
+        pass
+
+    # Verify the span was recorded in Okareo
+    filters = [{"field": "context_token", "operator": "equal", "value": session_id}]
+    datapoints = find_datapoints(api_key, base_url, filters)
+    assert (
+        len(datapoints) > 0
+    ), f"Span with session_id '{session_id}' was not found in Okareo"
+    logger.info(f"Found {len(datapoints)} datapoint(s) with session_id: {session_id}")
+    print_timing_summary()
 
 
 # ============================================================================

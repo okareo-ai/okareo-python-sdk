@@ -311,3 +311,37 @@ class TestDropoutDoesNotDerailTheDriver:
         for meta in (baseline, dropped):
             spoken = [m for m in meta["messages"] if not m.get("tool_calls")]
             assert all((m.get("content") or "").strip() for m in spoken)
+
+    def test_the_driver_still_sounds_like_itself(
+        self, baseline: Dict[str, Any], dropped: Dict[str, Any]
+    ) -> None:
+        """A rough guard against derailment: the surviving turns are still the
+        short persona lines of a clean run, not confused restarts."""
+        dropped_turns = set(dropped.get("dropped_turns") or [])
+        kept = [
+            m
+            for m in _driver_lines(dropped)
+            if m["metadata"]["turn_number"] not in dropped_turns
+        ]
+        assert kept, "expected the Driver to speak on the turns it kept"
+
+        base_words = [
+            len((m.get("content") or "").split()) for m in _driver_lines(baseline)
+        ]
+        kept_words = [len((m.get("content") or "").split()) for m in kept]
+        baseline_max = max(base_words) if base_words else 0
+
+        # Generous: catches a Driver that starts monologuing, not ordinary
+        # variation between two LLM runs.
+        assert max(kept_words) <= max(baseline_max * 3, 40)
+
+    def test_the_target_reply_after_dead_air_is_not_counted_as_slow(
+        self, dropped: Dict[str, Any]
+    ) -> None:
+        """A reply into the silence must not be timed as a response, or the
+        dead-air wait would inflate every latency metric."""
+        for msg in dropped["messages"]:
+            if msg.get("role") == "assistant" and msg["metadata"].get(
+                "after_driver_dropout"
+            ):
+                assert msg["metadata"].get("latency") is None

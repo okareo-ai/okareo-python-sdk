@@ -73,6 +73,11 @@ Before you send any message, confirm:
 
 
 @pytest.fixture(scope="module")
+def rnd() -> str:
+    return random_string(5)
+
+
+@pytest.fixture(scope="module")
 def okareo() -> Okareo:
     return Okareo(api_key=os.environ.get("OKAREO_API_KEY", "<YOUR_OKAREO_API_KEY>"))
 
@@ -156,6 +161,90 @@ def run_voice_multiturn_test(
     assert evaluation.status == "FINISHED"
     assert evaluation.model_metrics is not None
     assert evaluation.app_link is not None
+
+
+@pytest.mark.skip(
+    reason="""When run in shards on blue deployment, yields 'Server disconnected' error.
+    Does not fail on non-sharded mode in prod (green) or on local runs."""
+)
+def test_voice_multiturn_audio_check(
+    okareo: Okareo, twilio_voice_target: TwilioVoiceTarget, rnd: str
+) -> None:
+    run_voice_multiturn_test_audio_check(okareo, twilio_voice_target, rnd)
+
+
+def run_voice_multiturn_test_audio_check(
+    okareo: Okareo, voice_target: TwilioVoiceTarget, rnd: str
+) -> None:
+
+    driver = Driver(
+        name="Voice Simulation Driver",
+        prompt_template=FRUSTRATED_PROMPT.replace(
+            "{scenario_input.voice_profile}", "frustrated"
+        ),
+        voice_tone="frustrated",
+    )
+
+    seed_data = Okareo.seed_data_from_list(
+        [
+            {
+                "input": {
+                    "name": "James Taylor",
+                    "productType": "iPhone 17",
+                    "voice": "oscar",
+                },
+                "result": "Receive an exchange or refund for malfunctioning iPhone 17.",
+            }
+        ]
+    )
+
+    scenario = okareo.create_scenario_set(
+        ScenarioSetCreate(
+            name="Product Returns — Broken Product",
+            seed_data=seed_data,
+        )
+    )
+
+    evaluation = okareo.run_simulation(
+        driver=driver,
+        target=Target(
+            name=f"Voice Sim Target - Frustrated User - {rnd}", target=voice_target
+        ),
+        name=f"Voice Simulation Run - Frustrated User - {rnd}",
+        scenario=scenario,
+        max_turns=2,
+        repeats=1,
+        first_turn="driver",
+        checks=[
+            "time_to_first_audio",
+            "avg_words_per_minute",
+            "total_turn_count",
+            "empathy_score",
+            "automated_resolution",
+        ],
+    )
+
+    assert evaluation.name == f"Voice Simulation Run - Frustrated User - {rnd}"
+    assert evaluation.status == "FINISHED"
+    assert evaluation.model_metrics is not None
+    assert isinstance(evaluation.model_metrics, TestRunItemModelMetricsType0)
+    metrics_dict = evaluation.model_metrics.to_dict()
+    assert isinstance(metrics_dict, dict)
+    assert metrics_dict.get("mean_scores") is not None
+    scores = metrics_dict.get("mean_scores")
+    assert scores
+    assert (
+        scores.get("empathy_score") is not None
+        and scores.get("empathy_score") >= 1.0
+        and scores.get("empathy_score") <= 5.0
+    )
+    assert (
+        scores.get("automated_resolution") is not None
+        and scores.get("automated_resolution") >= 0
+        and scores.get("automated_resolution") <= 1
+    )
+    assert evaluation.app_link is not None
+    print(evaluation.app_link)
 
 
 VOICE_PROFILE_SEEDS: list = [
