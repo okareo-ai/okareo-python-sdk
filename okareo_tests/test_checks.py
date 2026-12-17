@@ -4,7 +4,6 @@ import pytest
 from okareo_tests.checks.sample_check import Check
 from okareo_tests.common import (
     API_KEY,
-    CODE_CHECKS_DISABLED,
     default_project_id,
     random_string,
 )
@@ -33,7 +32,7 @@ def test_get_all_checks(okareo_client: Okareo) -> None:
         # concurrency issues with this test when ran in parallel
 
 
-@CODE_CHECKS_DISABLED
+@pytest.mark.usefixtures("code_checks_on")
 def test_generate_and_create_check(okareo_client: Okareo) -> None:
     generate_request = EvaluatorSpecRequest(
         project_id=UUID(default_project_id(okareo_client)),
@@ -56,7 +55,7 @@ def test_generate_and_create_check(okareo_client: Okareo) -> None:
     okareo_client.delete_check(uploaded_check.id, uploaded_check.name)
 
 
-@CODE_CHECKS_DISABLED
+@pytest.mark.usefixtures("code_checks_on")
 def test_upload_code_based_check_all_args(okareo_client: Okareo) -> None:
     check_arg_names = [
         "scenario_input",
@@ -83,7 +82,7 @@ def test_upload_code_based_check_all_args(okareo_client: Okareo) -> None:
         okareo_client.delete_check(check.id, check.name)
 
 
-@CODE_CHECKS_DISABLED
+@pytest.mark.usefixtures("code_checks_on")
 def test_check_update_blocks_malicious_code(okareo_client: Okareo) -> None:
     """Test that updating a check with malicious code is properly rejected."""
     from okareo_tests.checks.malicious_check import Check as MaliciousCheck

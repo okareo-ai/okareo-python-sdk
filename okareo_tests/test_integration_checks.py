@@ -5,7 +5,6 @@ from uuid import UUID
 import pytest
 from okareo_tests.common import (
     API_KEY,
-    CODE_CHECKS_DISABLED,
     default_project_id,
     random_string,
 )
@@ -76,7 +75,7 @@ def article_scenario_set(rnd: str, okareo: Okareo) -> ScenarioSetResponse:
     return articles
 
 
-@CODE_CHECKS_DISABLED
+@pytest.mark.usefixtures("code_checks_on")
 def test_generate_check(
     rnd: str, okareo: Okareo, article_scenario_set: ScenarioSetResponse
 ) -> None:
@@ -206,7 +205,7 @@ def test_run_model_based_custom_checks(
         okareo.delete_check(check.id, check.name)
 
 
-@CODE_CHECKS_DISABLED
+@pytest.mark.usefixtures("code_checks_on")
 def test_run_code_based_custom_checks(
     rnd: str, okareo: Okareo, article_scenario_set: ScenarioSetResponse
 ) -> None:
@@ -292,7 +291,7 @@ def test_parallel_predefined_checks(
     assert_metrics(run_resp, checks, num_rows=51)
 
 
-@CODE_CHECKS_DISABLED
+@pytest.mark.usefixtures("code_checks_on")
 def test_custom_check_on_multiturn_model_input_args(rnd: str, okareo: Okareo) -> None:
     # Ensure that the 'model_input' is always longer than the 'scenario_input'
     # The 'model_input' is the full list of messages
