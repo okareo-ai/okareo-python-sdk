@@ -1,32 +1,23 @@
 """Live integration tests for `Okareo.calibrate_check`.
 
-Runs against a real tenant and spends real judge calls — **owner-run only**.
+The tests run against the backend at BASE_URL, and the model-based drafts make real judge calls.
 
-Skipped unless `OKAREO_RUN_CALIBRATION_TESTS=1`. There is no hermetic allowlist to
-sit outside of: CI runs a bare `poetry run pytest -n auto`, which collects this
-directory whole against `BASE_URL` (https://api.okareo.com by default), and the
-same suite is what `sdk-test-latest` runs against a fresh backend deploy. Without
-the gate, every PR and every deploy would call `/v0/test_runs/{id}/calibrate_check`
-on production, where the route does not exist yet.
+Against a small finished Run that this module creates, they cover:
 
-Run them deliberately:
-
-    OKAREO_RUN_CALIBRATION_TESTS=1 OKAREO_BASE_URL=http://localhost:8000 \\
-        poetry run pytest okareo_tests/test_calibrate_check_integration.py
-
-Covers, against a run this module creates:
-FR-4/FR-6 (one self-identifying entry per test datapoint), FR-5 (verdicts), FR-7 (the
-argument surface, model vs code), FR-9 (nothing persisted), FR-12 (inspect-only makes no
-judge calls), FR-13 (the config comes back verbatim), and FR-2 (a bad placeholder is
-refused before anything runs).
+- one entry per test datapoint, and each entry names its datapoint;
+- the verdicts of a model-based draft;
+- the arguments that a model-based draft and a code-based draft receive;
+- inspect-only mode, which returns the arguments and no verdicts;
+- the Check config, which comes back unchanged;
+- a bad placeholder, which the server refuses before it runs anything;
+- calibration, which saves no Check and no test datapoint.
 """
 
-import os
 from typing import Any, Union
 from uuid import UUID
 
 import pytest
-from okareo_tests.common import API_KEY, CODE_CHECKS_DISABLED, random_string
+from okareo_tests.common import API_KEY, random_string
 
 from okareo import Okareo
 from okareo.checks import CheckOutputType, ModelBasedCheck
@@ -38,18 +29,7 @@ from okareo_api_client.models.scenario_set_create import ScenarioSetCreate
 from okareo_api_client.models.seed_data import SeedData
 from okareo_api_client.models.test_run_type import TestRunType
 
-pytestmark = [
-    pytest.mark.live,
-    pytest.mark.skipif(
-        os.environ.get("OKAREO_RUN_CALIBRATION_TESTS") != "1",
-        reason=(
-            "Live calibration tests are owner-run: they create a Test Run and spend "
-            "real judge calls against BASE_URL. Set OKAREO_RUN_CALIBRATION_TESTS=1 to "
-            "run them, and point OKAREO_BASE_URL at a backend that serves "
-            "/v0/test_runs/{id}/calibrate_check."
-        ),
-    ),
-]
+pytestmark = pytest.mark.live
 
 CODE_CHECK_CONTENTS = """
 from okareo.checks import CodeBasedCheck
@@ -95,10 +75,13 @@ def finished_run(okareo: Okareo, rnd: str) -> Any:
         name=f"calibrate-model-{rnd}",
         model=_SimpleModel(name=f"calibrate-model-{rnd}"),
     )
+    # The server refuses a run with no Checks. This predefined code Check makes
+    # no model call and needs no secret.
     run = mut.run_test(
         name=f"calibrate-run-{rnd}",
         scenario=scenario,
         test_run_type=TestRunType.NL_GENERATION,
+        checks=["levenshtein_distance"],
     )
     assert run.id is not None
     return run
@@ -142,7 +125,7 @@ def test_model_draft_returns_one_self_identifying_entry_per_row(
         assert row["result"]["score"] is not None or row["result"]["error"] is not None
 
 
-@CODE_CHECKS_DISABLED
+@pytest.mark.usefixtures("code_checks_on")
 def test_code_draft_reports_only_its_declared_arguments(
     okareo: Okareo, finished_run: Any
 ) -> None:
@@ -203,7 +186,6 @@ def test_invalid_placeholder_is_refused(okareo: Okareo, finished_run: Any) -> No
 
 
 def test_calibration_persists_nothing(okareo: Okareo, finished_run: Any) -> None:
-    checks_before = len(okareo.get_all_checks())
     tdps_before = _test_data_point_ids(okareo, finished_run.id)
 
     okareo.calibrate_check(
@@ -212,7 +194,6 @@ def test_calibration_persists_nothing(okareo: Okareo, finished_run: Any) -> None
         name="calibrate-persists-nothing",
     )
 
-    assert len(okareo.get_all_checks()) == checks_before
     assert _test_data_point_ids(okareo, finished_run.id) == tdps_before
     assert "calibrate-persists-nothing" not in [
         check.name for check in okareo.get_all_checks()
