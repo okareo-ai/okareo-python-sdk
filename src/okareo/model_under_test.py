@@ -28,6 +28,7 @@ from okareo.error import (
     MissingVectorDbError,
     TestRunError,
 )
+from okareo.retell_variables import checked_retell_variables
 from okareo_api_client.api.default import (
     add_datapoint_v0_datapoints_post,
     evaluate_v0_evaluate_post,
@@ -2390,6 +2391,96 @@ class TelnyxPhoneTarget(VoiceTarget):
         return sensitive
 
 
+@_attrs_define
+class RetellVoiceTarget(VoiceTarget):
+    """Voice target for an agent built on Retell AI.
+
+    Okareo starts a Retell web call to your agent for each conversation, so no
+    phone number is needed. The dynamic variables your agent's prompt uses can
+    be given fixed values, or values filled from each scenario row:
+
+    ```python
+    RetellVoiceTarget(
+        agent_id="agent_0123456789abcdef",
+        retell_api_key=os.environ["RETELL_API_KEY"],
+        retell_dynamic_variables={
+            "brand_name": "{scenario_input.brand_name}",
+            "region": "US",
+        },
+    )
+    ```
+
+    Arguments:
+        agent_id: Your Retell agent's id. It may be a scenario template, to
+            reach a different agent on each row.
+        retell_api_key: An API key from your Retell workspace, treated as
+            sensitive. Okareo needs a Retell key to start the calls. Set it
+            here, or leave it out and pass it as the voice entry of api_keys
+            when the run starts.
+        retell_dynamic_variables: Values for your agent's dynamic variables,
+            by name. Name a variable as the prompt does, without the double
+            braces the prompt puts around it. A value is text, a number or a
+            bool, and may hold scenario templates that each row fills, as
+            brand_name does above. A template may follow a path into the row,
+            through its fields and list items. Retell takes only text, so a
+            number is sent as written and a bool as true or false. Retell's
+            own variables in a value, such as current_time in double braces,
+            are sent as written, for Retell to fill. A variable left out keeps
+            the agent's default. If a scenario row is missing a field a value
+            needs, that conversation fails with an error naming the variable,
+            and the other rows still run.
+        max_parallel_requests: Cap on concurrent calls hitting the target.
+
+    Raises:
+        ValueError: The agent id is empty, or the variables have a mistake the
+            Okareo app also refuses. A mistake is a blank name, a name in
+            braces, a value that is None, empty, a dict or a list, or a
+            scenario template written in double braces, after a dollar sign,
+            in angle brackets, or with spaces inside its braces. The message
+            names every mistake.
+        TypeError: The variables are not a dict.
+    """
+
+    edge_type = "webrtc"
+    platform = "retell"
+    agent_id: str = field()
+    retell_api_key: Optional[str] = None
+    retell_dynamic_variables: Optional[Dict[str, Any]] = None
+    max_parallel_requests: Optional[int] = None
+
+    def __attrs_post_init__(self) -> None:
+        if not isinstance(self.agent_id, str) or not self.agent_id.strip():
+            raise ValueError(
+                "RetellVoiceTarget requires agent_id: your Retell agent's id, "
+                "such as 'agent_0123456789abcdef', or a template string such as "
+                "'{scenario_input.agent_id}'."
+            )
+        self.agent_id = self.agent_id.strip()
+        if self.retell_dynamic_variables is not None:
+            self.retell_dynamic_variables = checked_retell_variables(
+                self.retell_dynamic_variables
+            )
+
+    def params(self) -> dict:
+        out: dict = {
+            "type": self.type,
+            "edge_type": self.edge_type,
+            "platform": self.platform,
+            "agent_id": self.agent_id,
+            "max_parallel_requests": self.max_parallel_requests,
+        }
+        # Sent only when set: a Target without them keeps the agent's defaults
+        # and takes its key when the run starts.
+        if self.retell_api_key:
+            out["retell_api_key"] = self.retell_api_key
+        if self.retell_dynamic_variables:
+            out["retell_dynamic_variables"] = dict(self.retell_dynamic_variables)
+        return out
+
+    def get_sensitive_fields(self) -> list[str]:
+        return ["retell_api_key"] if self.retell_api_key else []
+
+
 # Marks a voice target that the agent under test calls, rather than one Okareo
 # dials.
 RECEIVING_CALL_DIRECTION = "agent_calls_okareo"
@@ -2960,6 +3051,7 @@ class Target:
         SipTarget,
         VonagePhoneTarget,
         TelnyxPhoneTarget,
+        RetellVoiceTarget,
         ReceivingPhoneTarget,
         dict,
     ]
