@@ -11,7 +11,6 @@ from okareo.common import BASE_URL
 __all__ = [
     "API_KEY",
     "BASE_URL",
-    "CODE_CHECKS_DISABLED",
     "OPENAI_API_KEY",
     "OPENAI_MODEL",
     "OkareoAPIhost",
@@ -44,11 +43,6 @@ def random_string(length: int) -> str:
 # if unavailable, mock a valid OpenAI API kley
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", f"sk-{random_string(48)}")
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-
-# The server does not run code Checks, so a test that needs one skips.
-CODE_CHECKS_DISABLED = pytest.mark.skip(
-    reason="Code checks are disabled; nothing runs check code."
-)
 
 
 def default_project_id(okareo_client: Any) -> str:

@@ -5,7 +5,7 @@ from typing import Any, Optional, Union
 
 import httpx
 import pytest
-from okareo_tests.common import API_KEY, CODE_CHECKS_DISABLED, random_string
+from okareo_tests.common import API_KEY, random_string
 from pytest_httpx import HTTPXMock
 
 from okareo import Okareo
@@ -627,7 +627,7 @@ class TestMultiturnErrors:
             )
 
     @pytest.mark.live
-    @CODE_CHECKS_DISABLED
+    @pytest.mark.usefixtures("code_checks_on")
     def test_multiturn_error_checks(self, rnd: str, live_okareo: Okareo) -> None:
         """Test that a crashing check is isolated and does not fail the run.
 
