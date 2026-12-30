@@ -2875,7 +2875,9 @@ class Driver:
     # ({"prompt": true}), once and last, after at least one other step. Ending in
     # end_conversation, prompt_template is not used and no Driver LLM runs. Ending in a Prompt
     # step, the steps before it play word for word, then prompt_template runs the rest of the
-    # conversation; a list from a scenario row may not carry a Prompt step.
+    # conversation; a list from a scenario row may not carry a Prompt step. On a voice call, a
+    # message or end_conversation step may carry "audio": the id or file URL of a stored audio
+    # file, played in place of synthesized speech; the step's words stay the transcript.
     steps: Optional[Union[List[dict], str]] = None
 
     def __attrs_post_init__(self) -> None:
