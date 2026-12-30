@@ -21,6 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `ModelUnderTest.close()`, and `ModelUnderTest` as a context manager
+  (`with okareo.register_model(...) as model:`): delivers the datapoints queued by
+  `add_data_point_async`, then stops the background thread that sends them. `close()`
+  waits until delivery finishes, as `flush()` does. A request that stalls with no reply
+  holds it for as long as the stall lasts, which can be forever when the client has no
+  timeout. Code that must not block, such as a server, passes `close(timeout=...)`: it
+  waits at most that many seconds. If datapoints are still unsent when `close()`
+  returns, it logs a warning on the `okareo.async_utils` logger with their count.
+  `close()` prints nothing, so it is safe inside a stdio MCP server, and calling it
+  twice is fine.
 - `delete_datapoint(datapoint_id)` on `Okareo`: deletes one datapoint and what is stored with it
   (its check results, metadata, trace, notes and any recorded voice audio). A datapoint that
   belongs to a test run is refused; those are removed by deleting the test run. A refusal (in a
@@ -110,6 +120,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- `ModelUnderTest` starts its datapoint thread on the first `add_data_point_async`, not
+  when the model is built, so a model that queues no datapoints costs no thread.
+  `worker_thread` is `None` until then. After `close()` or `flush()`,
+  `add_data_point_async` returns `False` and queues nothing; a datapoint queued after
+  `flush()` was never delivered before either.
+- The datapoint thread's "Queue is full, data points might get dropped." and "Error
+  performing async call" messages go to the `okareo.async_utils` logger as warnings
+  (the error with its exception) instead of stdout, which a stdio MCP server reserves
+  for its protocol. `flush()` still prints "Shutting down".
+- `run_test` and `submit_test` log their start errors (an unexpected status, an error
+  response, an empty response) as warnings on the `okareo.model_under_test` logger
+  instead of printing them. They raise the same exceptions as before.
+- `add_data_point` logs "Empty response from API" as a warning on the
+  `okareo.model_under_test` logger instead of printing it. It fails the same way as
+  before.
+- `Okareo(..., timeout=...)` now applies the timeout, which it used to ignore, to every
+  request that does not set its own, including the Project lookup the constructor
+  makes. These calls set their own timeout, which replaces the client's:
+  `calibrate_check` (its `timeout` argument, 720 s by default),
+  `download_call_recording`, `download_voice` and `ingest_conversations` (120 s each),
+  and the Run status polls in `wait_for_test_run` (30 s each).
+  **If you already pass `timeout=`, a call that holds its request open while the server
+  works is now cut off when it takes longer than that value.** These calls are
+  `run_test`, `run_simulation`, `evaluate`, `re_evaluate`, `generate_scenario_set`,
+  `generate_check`, `generate_driver_prompt` and `create_trace_eval`. Pass no timeout,
+  or one longer than the longest of them. The default is now `None` (no timeout),
+  which is what every client already had.
+  `HTTPX_TIME_OUT` stays in `okareo.common`, but the client does not read it.
 - Model-based Check prompts may only use the current template variables. Okareo now
   rejects any other placeholder when a Check is saved, including the legacy aliases.
   Replace `{generation}` with `{model_output}`, `{input}` with `{scenario_input}`, and
@@ -169,6 +207,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Every `ModelUnderTest` started a background thread when it was built, and the thread
+  ran until the process exited, keeping the model and its HTTP client in memory. A
+  process that builds a model per request leaked a thread and its memory each time. The
+  thread now starts on the first queued datapoint and stops on `close()`.
 - A Driver step's `audio` reaches Okareo. On a voice call, a `message` or `end_conversation` step
   in a Driver's `steps` can name a stored audio file (`"audio"`: the file's id or file URL) that
   plays in place of synthesized speech. `create_or_update_driver` and `run_simulation` dropped

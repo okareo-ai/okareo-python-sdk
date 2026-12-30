@@ -212,8 +212,8 @@ def test_timeout_error_is_distinguishable(
 def test_default_timeout_is_the_calibrate_constant(
     okareo: Okareo, httpx_mock: HTTPXMock
 ) -> None:
-    """`Okareo.__init__` never forwards its own timeout to the httpx client, so the
-    request has to carry one itself or it inherits httpx's "no timeout"."""
+    """The request carries its own timeout, which replaces the client's. By default
+    the client has no timeout, so without its own the request could wait forever."""
     httpx_mock.add_response(json=CALIBRATION_JSON, status_code=200)
 
     okareo.calibrate_check(test_run_id=TEST_RUN_ID, check=_model_check())
