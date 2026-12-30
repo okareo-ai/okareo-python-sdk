@@ -13,8 +13,8 @@ T = TypeVar("T", bound="DriverStepSchema")
 @_attrs_define
 class DriverStepSchema:
     """One Driver step: exactly one of message / dtmf / silence / end_conversation /
-    prompt (checked by the steps validator), with an optional reason on end_conversation.
-    Unknown keys are a 422.
+    prompt (checked by the steps validator), with an optional reason on end_conversation
+    and an optional audio on message and end_conversation. Unknown keys are a 422.
 
         Attributes:
             message (None | str | Unset): Words the Driver says, verbatim.
@@ -25,6 +25,10 @@ class DriverStepSchema:
             prompt (bool | None | Unset): true: the last step, in place of end_conversation. After the steps before it, the
                 Driver's prompt_template runs the rest of the conversation. Not allowed in a list supplied by a scenario row.
             reason (None | str | Unset): Why the script ended the call (with end_conversation only).
+            audio (None | str | Unset): A stored audio file the Driver plays in place of synthesizing this step's words
+                (with message or end_conversation only; voice only): the file's id, or its file URL, as returned by the voice
+                upload or shown as wav_path on a conversation's messages. The file must be in the project the simulation runs
+                in. The step's words stay the transcript.
             turn (int | None | Unset): Reserved; rejected today.
     """
 
@@ -34,6 +38,7 @@ class DriverStepSchema:
     end_conversation: None | str | Unset = UNSET
     prompt: bool | None | Unset = UNSET
     reason: None | str | Unset = UNSET
+    audio: None | str | Unset = UNSET
     turn: int | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -73,6 +78,12 @@ class DriverStepSchema:
         else:
             reason = self.reason
 
+        audio: None | str | Unset
+        if isinstance(self.audio, Unset):
+            audio = UNSET
+        else:
+            audio = self.audio
+
         turn: int | None | Unset
         if isinstance(self.turn, Unset):
             turn = UNSET
@@ -94,6 +105,8 @@ class DriverStepSchema:
             field_dict["prompt"] = prompt
         if reason is not UNSET:
             field_dict["reason"] = reason
+        if audio is not UNSET:
+            field_dict["audio"] = audio
         if turn is not UNSET:
             field_dict["turn"] = turn
 
@@ -157,6 +170,15 @@ class DriverStepSchema:
 
         reason = _parse_reason(d.pop("reason", UNSET))
 
+        def _parse_audio(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        audio = _parse_audio(d.pop("audio", UNSET))
+
         def _parse_turn(data: object) -> int | None | Unset:
             if data is None:
                 return data
@@ -173,6 +195,7 @@ class DriverStepSchema:
             end_conversation=end_conversation,
             prompt=prompt,
             reason=reason,
+            audio=audio,
             turn=turn,
         )
 

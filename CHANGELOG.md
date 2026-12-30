@@ -169,6 +169,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A Driver step's `audio` reaches Okareo. On a voice call, a `message` or `end_conversation` step
+  in a Driver's `steps` can name a stored audio file (`"audio"`: the file's id or file URL) that
+  plays in place of synthesized speech. `create_or_update_driver` and `run_simulation` dropped
+  the field from steps written on a `Driver`, so the words were synthesized instead, with no
+  error. Steps read from a scenario row were not affected.
 - A `Driver` built without a `temperature` now gets Okareo's default, 0.8 (what the Okareo
   app gives a new Driver), instead of an SDK-only 0.6. This also covers the Driver
   `run_simulation` registers when none is passed. `Driver.temperature` now defaults to

@@ -4,8 +4,9 @@ A Driver's steps travel through the generated client twice: `create_or_update_dr
 turns the Driver into the request schema (`DriverModelSchema.from_dict(driver.to_dict())`),
 and the response is turned back into a Driver (`Driver.from_response`). Every step kind
 must survive both, including a list that ends with a Prompt step (`{"prompt": True}`):
-its exact steps play first, then the Driver's `prompt_template` runs the rest. These tests
-mock the HTTP layer (no server, no network).
+its exact steps play first, then the Driver's `prompt_template` runs the rest. A step's
+`audio` (a stored audio file played in place of synthesized speech) must survive too.
+These tests mock the HTTP layer (no server, no network).
 """
 
 import json
@@ -32,6 +33,14 @@ STEPS_THEN_PROMPT: List[dict] = [
 STEPS_ONLY: List[dict] = [
     {"message": "Hi, I'm calling about my order."},
     {"end_conversation": "Thanks, goodbye.", "reason": "script done"},
+]
+STEPS_WITH_AUDIO: List[dict] = [
+    {"message": "Hi, I'm calling about my order.", "audio": MOCK_UUID},
+    {"message": "It should have arrived on Monday."},
+    {
+        "end_conversation": "Thanks, goodbye.",
+        "audio": f"/v0/voice/file/{MOCK_UUID}/{MOCK_UUID}",
+    },
 ]
 
 
@@ -76,8 +85,8 @@ def _driver_request_body(httpx_mock: HTTPXMock) -> Any:
 
 @pytest.mark.parametrize(
     "steps",
-    [STEPS_THEN_PROMPT, STEPS_ONLY],
-    ids=["ends-with-prompt-step", "ends-with-end-conversation"],
+    [STEPS_THEN_PROMPT, STEPS_ONLY, STEPS_WITH_AUDIO],
+    ids=["ends-with-prompt-step", "ends-with-end-conversation", "steps-with-audio"],
 )
 def test_create_or_update_driver_sends_and_reads_back_every_step(
     okareo_client: Okareo, httpx_mock: HTTPXMock, steps: List[dict]
