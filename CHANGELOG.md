@@ -21,6 +21,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `RetellVoiceTarget`, a voice Target for an agent built on Retell AI: Okareo starts a Retell
+  web call to the agent for each conversation. It takes the agent's `agent_id` (which may be a
+  scenario template), an optional `retell_api_key` (sensitive; leave it out to pass the key when
+  the run starts, as `api_keys={"voice": ...}`), and `retell_dynamic_variables`, the values for
+  the dynamic variables the agent's prompt uses, by name. A value is text, a number or a bool, and
+  may hold `{scenario_input.<field>}` templates that each scenario row fills. A map the Okareo app
+  refuses (a blank name, a name in braces, a value that is None, empty, a dict or a list, or a
+  scenario template in the wrong brackets) raises `ValueError` naming every mistake; a map that is
+  not a dict raises `TypeError`.
 - `delete_datapoint(datapoint_id)` on `Okareo`: deletes one datapoint and what is stored with it
   (its check results, metadata, trace, notes and any recorded voice audio). A datapoint that
   belongs to a test run is refused; those are removed by deleting the test run. A refusal (in a
